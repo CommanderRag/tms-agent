@@ -49,6 +49,17 @@ class Settings(BaseSettings):
     # When true, /api/eval/* grader hooks are mounted.
     enable_eval_hooks: bool = False
 
+    # --- LLM client ------------------------------------------------------
+    # OpenAI-compatible chat-completions client (see app/llm_client.py).
+    llm_base_url: str = "https://openrouter.ai/api/v1"
+    llm_api_key: str | None = None
+    llm_model: str = "openai/gpt-4o-mini"
+    llm_timeout_seconds: float | None = None
+    # Per-1M-token price in USD (0.0 = no cost model); INR conversion below.
+    llm_cost_per_million_tokens_usd: float = 0.0
+    # Static exchange rate: 1 USD = this many INR.
+    usd_to_inr: float = 83.0
+
 
 @lru_cache
 def get_settings() -> Settings:
