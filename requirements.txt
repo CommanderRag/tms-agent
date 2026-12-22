@@ -1,0 +1,20 @@
+# --- Web framework ---
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30,<1.0
+
+# --- Data layer (async SQLAlchemy; SQLite local dev, Postgres in prod) ---
+sqlalchemy[asyncio]>=2.0,<3.0
+aiosqlite>=0.20
+asyncpg>=0.29
+
+# --- Validation / settings ---
+pydantic>=2.7,<3.0
+pydantic-settings>=2.3,<3.0
+
+# --- TMS HTTP client ---
+httpx>=0.27,<1.0
+
+# --- Testing ---
+pytest>=8.0
+pytest-asyncio>=0.23
+respx>=0.21
