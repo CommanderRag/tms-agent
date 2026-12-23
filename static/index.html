@@ -1,204 +1,534 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dellivery Ops Console</title>
+  <script>
+    /* Set the theme before first paint to avoid a flash of the wrong scheme. */
+    (function () {
+      try {
+        var stored = localStorage.getItem("theme");
+        var theme = stored || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) { /* localStorage blocked — keep the default */ }
+    })();
+  </script>
   <style>
     :root {
-      --bg: #f3f5f9;
+      color-scheme: light;
+      /* Surfaces */
+      --bg: #f4f6fb;
+      --bg-glow-1: rgba(99, 102, 241, .12);
+      --bg-glow-2: rgba(59, 130, 246, .09);
       --panel: #ffffff;
-      --border: #e2e8f0;
-      --text: #17233d;
-      --muted: #64748b;
-      --accent: #2563eb;
-      --accent-soft: #eff6ff;
-      --red: #dc2626;
+      --panel-2: #f8fafc;
+      --panel-3: #eef1f7;
+      --glass: rgba(255, 255, 255, .78);
+      --border: #e6e9f2;
+      --border-2: #d9dee9;
+      /* Text */
+      --text: #101828;
+      --text-2: #475467;
+      --text-3: #667085;
+      /* Accent — indigo → violet → blue */
+      --accent: #4f46e5;
+      --accent-2: #7c3aed;
+      --accent-3: #2563eb;
+      --accent-soft: #eef2ff;
+      --accent-soft-2: #f5f7ff;
+      --grad-accent: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #3b82f6 100%);
+      --grad-accent-soft: linear-gradient(135deg, #eef2ff 0%, #f3f0ff 55%, #eaf1ff 100%);
+      --on-accent: #ffffff;
+      --ring: rgba(79, 70, 229, .30);
+      /* Elevation */
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .08);
+      --shadow-md: 0 4px 10px -2px rgba(16, 24, 40, .10), 0 2px 6px -2px rgba(16, 24, 40, .06);
+      --shadow-lg: 0 16px 32px -10px rgba(16, 24, 40, .16), 0 6px 14px -6px rgba(16, 24, 40, .08);
+      /* Status hues (light-safe) */
+      --emerald-bg: #d1fae5; --emerald-fg: #065f46;
+      --blue-bg: #dbeafe;    --blue-fg: #1e40af;
+      --violet-bg: #ede9fe;  --violet-fg: #5b21b6;
+      --rose-bg: #ffe4e6;    --rose-fg: #9f1239;
+      --amber-bg: #fef3c7;   --amber-fg: #92400e;
+      --slate-bg: #e5e9f0;   --slate-fg: #3d4757;
+      --cyan-bg: #cffafe;    --cyan-fg: #155e75;
+      --indigo-bg: #e0e7ff;  --indigo-fg: #3730a3;
+      --red-bg: #fee2e2;     --red-fg: #991b1b;
     }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --bg-glow-1: rgba(99, 102, 241, .18);
+      --bg-glow-2: rgba(59, 130, 246, .13);
+      --panel: #121a2e;
+      --panel-2: #0e1526;
+      --panel-3: #1b2440;
+      --glass: rgba(14, 21, 38, .72);
+      --border: #232d47;
+      --border-2: #303b58;
+      --text: #e7ebf4;
+      --text-2: #a2adc2;
+      --text-3: #7d8899;
+      --accent: #818cf8;
+      --accent-2: #a78bfa;
+      --accent-3: #60a5fa;
+      --accent-soft: rgba(99, 102, 241, .16);
+      --accent-soft-2: rgba(99, 102, 241, .10);
+      --grad-accent: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #3b82f6 100%);
+      --grad-accent-soft: linear-gradient(135deg, rgba(99, 102, 241, .16), rgba(139, 92, 246, .12));
+      --on-accent: #ffffff;
+      --ring: rgba(129, 140, 248, .40);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, .40);
+      --shadow-md: 0 4px 12px -2px rgba(0, 0, 0, .50);
+      --shadow-lg: 0 18px 36px -10px rgba(0, 0, 0, .60);
+      --emerald-bg: rgba(16, 185, 129, .16); --emerald-fg: #6ee7b7;
+      --blue-bg: rgba(59, 130, 246, .17);    --blue-fg: #93c5fd;
+      --violet-bg: rgba(139, 92, 246, .18);  --violet-fg: #c4b5fd;
+      --rose-bg: rgba(244, 63, 94, .17);     --rose-fg: #fda4af;
+      --amber-bg: rgba(245, 158, 11, .16);   --amber-fg: #fcd34d;
+      --slate-bg: rgba(148, 163, 184, .16);  --slate-fg: #cbd5e1;
+      --cyan-bg: rgba(6, 182, 212, .16);     --cyan-fg: #67e8f9;
+      --indigo-bg: rgba(99, 102, 241, .18);  --indigo-fg: #a5b4fc;
+      --red-bg: rgba(239, 68, 68, .16);      --red-fg: #fca5a5;
+    }
+
     * { box-sizing: border-box; }
+    /* The hidden attribute must win over author display rules (cascade origin). */
+    [hidden] { display: none !important; }
+    html, body { height: 100%; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-      background: var(--bg);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
       color: var(--text);
+      background:
+        radial-gradient(1100px 620px at 10% -10%, var(--bg-glow-1), transparent 60%),
+        radial-gradient(950px 520px at 108% 4%, var(--bg-glow-2), transparent 55%),
+        var(--bg);
+      background-attachment: fixed;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
-    header {
-      background: #0f172a;
-      color: #f8fafc;
-      padding: 14px 24px;
-      display: flex;
-      align-items: baseline;
-      gap: 12px;
+    ::selection { background: var(--accent-soft); color: var(--text); }
+    .tnum, .awb, .count, .msg .meta, .timeline .when, .cell .v.mono { font-variant-numeric: tabular-nums; }
+
+    /* ---------- Sticky navbar ---------- */
+    .nav {
+      position: sticky; top: 0; z-index: 50;
+      background: var(--glass);
+      backdrop-filter: blur(16px) saturate(1.5);
+      -webkit-backdrop-filter: blur(16px) saturate(1.5);
+      border-bottom: 1px solid var(--border);
     }
-    header h1 { margin: 0; font-size: 17px; }
-    header .sub { color: #94a3b8; font-size: 13px; }
-    header a { margin-left: auto; color: #93c5fd; font-size: 13px; text-decoration: none; }
-    .toolbar {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      flex-wrap: wrap;
-      padding: 14px 24px;
+    .nav-inner {
+      max-width: 1440px; margin: 0 auto;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      padding: 11px 22px;
     }
-    .toolbar label { font-size: 13px; color: var(--muted); }
-    select, button {
-      font: inherit;
-      font-size: 13px;
-      padding: 7px 12px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: #fff;
-      color: var(--text);
-      cursor: pointer;
+    .brand { display: flex; align-items: center; gap: 11px; margin-right: 6px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 10px; flex: none;
+      display: grid; place-items: center;
+      background: var(--grad-accent);
+      color: #fff;
+      box-shadow: 0 2px 8px -1px rgba(99, 102, 241, .55), inset 0 1px 0 rgba(255, 255, 255, .28);
     }
-    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    button.danger { background: var(--red); border-color: var(--red); color: #fff; }
-    button:disabled { opacity: .5; cursor: default; }
+    .brand-mark svg { width: 19px; height: 19px; }
+    .brand-name { font-size: 15.5px; font-weight: 700; letter-spacing: -.01em; line-height: 1.1; }
+    .brand-sub {
+      font-size: 11px; font-weight: 600; color: var(--text-3);
+      text-transform: uppercase; letter-spacing: .07em; margin-top: 1px;
+    }
+    .nav-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .field { display: inline-flex; align-items: center; gap: 7px; }
+    .field-label { font-size: 12px; font-weight: 500; color: var(--text-3); }
+    select {
+      font: inherit; font-size: 13px; color: var(--text);
+      padding: 8px 30px 8px 11px;
+      border: 1px solid var(--border); border-radius: 10px;
+      background-color: var(--panel);
+      background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="%2398a2b3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>');
+      background-repeat: no-repeat; background-position: right 8px center; background-size: 15px;
+      appearance: none; -webkit-appearance: none; cursor: pointer;
+      transition: border-color .18s, box-shadow .18s, background-color .18s;
+    }
+    select:hover { border-color: var(--border-2); }
+    select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+    .nav-spacer { flex: 1 1 auto; }
+    .nav-actions { display: flex; align-items: center; gap: 9px; }
+
+    /* ---------- Buttons ---------- */
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      font: inherit; font-size: 13px; font-weight: 600;
+      padding: 8px 14px; border-radius: 10px;
+      border: 1px solid transparent; cursor: pointer;
+      text-decoration: none; white-space: nowrap;
+      transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, transform .12s, filter .18s;
+    }
+    .btn svg { width: 15px; height: 15px; flex: none; }
+    .btn:active { transform: translateY(0) scale(.985); }
+    .btn-ghost { background: transparent; color: var(--text-2); border-color: var(--border); }
+    .btn-ghost:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft-2); }
+    .btn-chat {
+      background: var(--panel); color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-chat:hover {
+      background: var(--grad-accent); color: #fff; border-color: transparent;
+      box-shadow: var(--shadow-md); transform: translateY(-1px);
+    }
+    .icon-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 10px; flex: none;
+      border: 1px solid var(--border); background: var(--panel);
+      color: var(--text-2); cursor: pointer;
+      transition: background-color .18s, color .18s, border-color .18s, transform .12s;
+    }
+    .icon-btn:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-soft-2); }
+    .icon-btn:active { transform: scale(.94); }
+    .icon-btn svg { width: 18px; height: 18px; }
+    .icon-sun { display: none; }
+    .icon-moon { display: block; }
+    [data-theme="dark"] .icon-sun { display: block; }
+    [data-theme="dark"] .icon-moon { display: none; }
+    button:focus-visible, a:focus-visible, .conv:focus-visible {
+      outline: none; box-shadow: 0 0 0 3px var(--ring);
+    }
+
+    /* ---------- Layout ---------- */
     .layout {
-      display: grid;
-      grid-template-columns: 400px minmax(0, 1fr);
-      gap: 16px;
-      padding: 0 24px 24px;
-      align-items: start;
+      max-width: 1440px; margin: 0 auto;
+      display: grid; grid-template-columns: 384px minmax(0, 1fr);
+      gap: 18px; padding: 20px 22px 32px; align-items: start;
     }
     .panel {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 16px;
+      box-shadow: var(--shadow-sm);
       overflow: hidden;
     }
     .panel-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 12px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 13px 16px;
       border-bottom: 1px solid var(--border);
-      background: #f8fafc;
+      background: var(--panel-2);
     }
     .panel-head h2 {
-      margin: 0;
-      font-size: 13px;
-      text-transform: uppercase;
-      letter-spacing: .05em;
-      color: var(--muted);
+      margin: 0; font-size: 12px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .07em; color: var(--text-2);
     }
-    .count { font-size: 12px; color: var(--muted); }
-    #conv-list { max-height: calc(100vh - 200px); overflow-y: auto; }
+    .count {
+      font-size: 11.5px; font-weight: 600; color: var(--text-3);
+      background: var(--panel-3); border: 1px solid var(--border);
+      padding: 2px 9px; border-radius: 999px;
+    }
+
+    /* ---------- Conversation list ---------- */
+    .conv-list { max-height: calc(100vh - 168px); overflow-y: auto; overscroll-behavior: contain; }
     .conv {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      cursor: pointer;
+      position: relative; padding: 12px 16px 12px 18px;
+      border-bottom: 1px solid var(--border); cursor: pointer;
+      transition: background-color .15s;
     }
-    .conv:hover { background: #f8fafc; }
-    .conv.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-    .conv .row1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .awb { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; font-size: 13px; }
-    .conv .row2 { margin-top: 4px; font-size: 12px; color: var(--muted); }
+    .conv:last-child { border-bottom: none; }
+    .conv:hover { background: var(--panel-3); }
+    .conv.selected { background: var(--accent-soft-2); }
+    .conv.selected::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+      background: var(--grad-accent);
+    }
+    .conv .row1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .awb {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-weight: 600; font-size: 13px; letter-spacing: -.01em; color: var(--text);
+    }
+    .conv.selected .awb { color: var(--accent); }
+    .conv .row2 {
+      margin-top: 5px; font-size: 12px; color: var(--text-3); line-height: 1.45;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .conv .row2 .dot { opacity: .5; margin: 0 5px; }
+
+    /* ---------- Status badges ---------- */
     .badge {
-      display: inline-block;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      text-transform: uppercase;
-      letter-spacing: .04em;
-      white-space: nowrap;
-      background: #e5e7eb;
-      color: #4b5563;
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10.5px; font-weight: 700;
+      padding: 3px 9px; border-radius: 999px;
+      text-transform: uppercase; letter-spacing: .045em; white-space: nowrap;
+      background: var(--slate-bg); color: var(--slate-fg);
+      border: 1px solid transparent;
     }
-    .badge.active { background: #dbeafe; color: #1d4ed8; }
-    .badge.resolved { background: #d1fae5; color: #047857; }
-    .badge.human_takeover, .badge.escalated { background: #fef3c7; color: #b45309; }
-    .badge.open, .badge.contacted { background: #e0e7ff; color: #4338ca; }
-    .badge.rto { background: #fee2e2; color: #b91c1c; }
-    .empty { padding: 32px 16px; text-align: center; color: var(--muted); font-size: 13px; }
-    .placeholder { padding: 48px 24px; text-align: center; color: var(--muted); font-size: 14px; }
-    #detail .body { padding: 16px; }
-    .ndr-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-      gap: 10px 16px;
-      margin-bottom: 16px;
+    .badge::before {
+      content: ""; width: 5px; height: 5px; border-radius: 50%;
+      background: currentColor; opacity: .85; flex: none;
     }
-    .ndr-grid .k { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-    .ndr-grid .v { font-size: 13px; margin-top: 2px; word-break: break-word; }
+    .badge.resolved { background: var(--emerald-bg); color: var(--emerald-fg); }
+    .badge.active { background: var(--blue-bg); color: var(--blue-fg); }
+    .badge.human_takeover { background: var(--violet-bg); color: var(--violet-fg); }
+    .badge.opted_out { background: var(--rose-bg); color: var(--rose-fg); }
+    .badge.escalated, .badge.waiting_for_customer { background: var(--amber-bg); color: var(--amber-fg); }
+    .badge.no_reply { background: var(--slate-bg); color: var(--slate-fg); }
+    .badge.open { background: var(--indigo-bg); color: var(--indigo-fg); }
+    .badge.contacted { background: var(--cyan-bg); color: var(--cyan-fg); }
+    .badge.rto { background: var(--red-bg); color: var(--red-fg); }
+
+    /* ---------- Empty / placeholder ---------- */
+    .empty, .placeholder {
+      padding: 44px 22px; text-align: center; color: var(--text-3); font-size: 13.5px;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .empty svg, .placeholder svg { width: 34px; height: 34px; opacity: .45; }
+    .placeholder { padding: 72px 28px; }
+    .placeholder .ph-title { font-size: 15px; font-weight: 600; color: var(--text-2); }
+
+    /* ---------- Detail body ---------- */
+    .detail-body { padding: 18px; display: flex; flex-direction: column; gap: 20px; }
+    .summary {
+      border: 1px solid var(--border); border-radius: 14px;
+      background: var(--panel); box-shadow: var(--shadow-sm); overflow: hidden;
+    }
+    .summary-head {
+      display: flex; align-items: center; gap: 9px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      background: var(--grad-accent-soft);
+    }
+    .summary-head svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+    .summary-head h3 {
+      margin: 0; font-size: 12px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .06em; color: var(--text-2);
+    }
+    .summary-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+      gap: 16px 20px; padding: 16px;
+    }
+    .cell .k {
+      font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+      color: var(--text-3); margin-bottom: 4px; font-weight: 600;
+    }
+    .cell .v { font-size: 13.5px; color: var(--text); word-break: break-word; line-height: 1.4; }
+    .cell .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+    .cell .v .amt { font-weight: 600; }
+    .remark {
+      display: flex; gap: 9px; align-items: flex-start;
+      margin: 0 16px 16px; padding: 11px 13px; border-radius: 11px;
+      background: var(--amber-bg); color: var(--amber-fg);
+      font-size: 12.5px; line-height: 1.5;
+    }
+    .remark svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+    .remark .remark-k { font-weight: 700; }
+
     .section-title {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: .05em;
-      color: var(--muted);
-      margin: 18px 0 8px;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .07em; color: var(--text-3); margin-bottom: 12px;
     }
-    .transcript { display: flex; flex-direction: column; gap: 8px; }
+    .section-title::after {
+      content: ""; flex: 1; height: 1px;
+      background: linear-gradient(90deg, var(--border), transparent);
+    }
+
+    /* ---------- Transcript ---------- */
+    .transcript { display: flex; flex-direction: column; gap: 10px; }
     .msg {
-      max-width: 82%;
-      padding: 8px 12px;
-      border-radius: 12px;
-      font-size: 13.5px;
-      line-height: 1.45;
-      word-wrap: break-word;
+      max-width: 82%; padding: 9px 13px; border-radius: 14px;
+      font-size: 13.5px; line-height: 1.5; word-wrap: break-word;
+      box-shadow: var(--shadow-sm);
     }
-    .msg .meta { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
-    .msg.agent { align-self: flex-start; background: #f1f5f9; border-bottom-left-radius: 4px; }
-    .msg.customer { align-self: flex-end; background: var(--accent-soft); border: 1px solid #bfdbfe; border-bottom-right-radius: 4px; }
-    .msg.system { align-self: center; background: #fffbeb; border: 1px dashed #fcd34d; font-size: 12px; color: #92400e; }
-    .timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
-    .timeline li { padding: 6px 0 6px 14px; position: relative; font-size: 12.5px; }
+    .msg .meta {
+      display: block; font-size: 10.5px; margin-bottom: 4px;
+      color: var(--text-3); font-weight: 600; letter-spacing: .01em;
+    }
+    .msg.agent {
+      align-self: flex-start; background: var(--panel-2);
+      border: 1px solid var(--border); border-bottom-left-radius: 5px;
+      box-shadow: none;
+    }
+    .msg.customer {
+      align-self: flex-end; background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+      color: var(--text); border-bottom-right-radius: 5px;
+    }
+    .msg.customer .meta { color: var(--accent); opacity: .85; }
+    .msg.system {
+      align-self: center; background: var(--amber-bg); color: var(--amber-fg);
+      border: 1px dashed color-mix(in srgb, var(--amber-fg) 40%, transparent);
+      font-size: 12px; box-shadow: none; text-align: center;
+    }
+    .msg.system .meta { color: currentColor; opacity: .7; }
+
+    /* ---------- Timeline ---------- */
+    .timeline { list-style: none; margin: 0; padding: 2px 0 0; position: relative; }
+    .timeline::before {
+      content: ""; position: absolute; left: 7px; top: 8px; bottom: 10px;
+      width: 2px; border-radius: 2px;
+      background: linear-gradient(180deg, var(--border-2), var(--border));
+    }
+    .timeline li { position: relative; padding: 0 0 18px 28px; }
+    .timeline li:last-child { padding-bottom: 2px; }
     .timeline li::before {
-      content: "";
-      position: absolute;
-      left: -5px;
-      top: 12px;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--accent);
+      content: ""; position: absolute; left: 2px; top: 3px;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--grad-accent);
+      box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--border-2);
     }
-    .timeline .ev { font-weight: 600; font-family: ui-monospace, monospace; font-size: 12px; }
-    .timeline .det { color: var(--muted); }
-    .timeline .when { color: var(--muted); font-size: 11px; }
-    .actions { display: flex; gap: 10px; margin-top: 18px; }
-    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .timeline .ev {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; font-weight: 600; color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .timeline .det { font-size: 12.5px; color: var(--text-2); margin-top: 2px; line-height: 1.45; }
+    .timeline .when { font-size: 11px; color: var(--text-3); margin-top: 3px; }
+
+    /* ---------- Actions ---------- */
+    .actions {
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+      padding-top: 18px; border-top: 1px solid var(--border);
+    }
+    .btn-handover {
+      display: inline-flex; align-items: center; gap: 9px;
+      font: inherit; font-size: 13.5px; font-weight: 600;
+      padding: 11px 20px; border-radius: 12px;
+      border: 1px solid transparent; cursor: pointer; color: #fff;
+      background: var(--grad-accent);
+      box-shadow: 0 2px 10px -2px rgba(99, 102, 241, .6), inset 0 1px 0 rgba(255, 255, 255, .25);
+      transition: filter .18s, transform .12s, box-shadow .18s, background .2s;
+    }
+    .btn-handover svg { width: 16px; height: 16px; }
+    .btn-handover:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); box-shadow: 0 6px 16px -4px rgba(99, 102, 241, .7), inset 0 1px 0 rgba(255, 255, 255, .25); }
+    .btn-handover:active:not(:disabled) { transform: translateY(0) scale(.985); }
+    .btn-handover.armed {
+      background: linear-gradient(135deg, #f59e0b, #ef4444);
+      box-shadow: 0 2px 12px -2px rgba(239, 68, 68, .6), inset 0 1px 0 rgba(255, 255, 255, .25);
+      animation: arm-pulse 1.3s ease-in-out infinite;
+    }
+    @keyframes arm-pulse {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.14); }
+    }
+    .btn-handover:disabled { cursor: default; }
+    .btn-handover.done {
+      background: var(--panel-3); color: var(--text-2);
+      border-color: var(--border-2); box-shadow: none;
+      filter: none;
+    }
+    .takeover-note { font-size: 12.5px; color: var(--text-3); }
+    .takeover-error { font-size: 12.5px; color: var(--rose-fg); font-weight: 600; }
+
+    /* ---------- Scrollbars ---------- */
+    .conv-list::-webkit-scrollbar, .detail-body::-webkit-scrollbar { width: 10px; }
+    .conv-list::-webkit-scrollbar-thumb, .detail-body::-webkit-scrollbar-thumb {
+      background: var(--border-2); border-radius: 999px;
+      border: 3px solid var(--panel);
+    }
+    .conv-list::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+    .conv-list::-webkit-scrollbar-track { background: transparent; }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 940px) {
+      .layout { grid-template-columns: 1fr; padding: 16px 14px 28px; }
+      .nav-inner { padding: 10px 14px; gap: 10px; }
+      .nav-filters { order: 3; width: 100%; }
+      .nav-spacer { display: none; }
+      .nav-actions { margin-left: auto; }
+      .conv-list { max-height: 46vh; }
+      .msg { max-width: 92%; }
+    }
+    @media (max-width: 560px) {
+      .brand-sub { display: none; }
+      .field-label { display: none; }
+      .btn-chat span.label { display: none; }
+      .summary-grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Dellivery Ops Console</h1>
-    <span class="sub">NDR rescue pilot &mdash; Gurugram desk</span>
-    <a href="/chat">Customer web chat &rarr;</a>
-  </header>
+  <header class="nav">
+    <div class="nav-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4l-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        </span>
+        <span>
+          <span class="brand-name">Dellivery</span>
+          <div class="brand-sub">Ops Console</div>
+        </span>
+      </div>
 
-  <div class="toolbar">
-    <label for="f-status">Status</label>
-    <select id="f-status">
-      <option value="">All</option>
-      <option value="active">Active</option>
-      <option value="human_takeover">Human takeover</option>
-      <option value="escalated">Escalated</option>
-      <option value="resolved">Resolved</option>
-      <option value="opted_out">Opted out</option>
-      <option value="no_reply">No reply</option>
-    </select>
-    <label for="f-brand">Brand</label>
-    <select id="f-brand"><option value="">All</option></select>
-    <button id="btn-refresh" class="primary" type="button">Refresh</button>
-    <span class="count" id="list-count"></span>
-  </div>
+      <div class="nav-filters">
+        <label class="field" for="f-status">
+          <span class="field-label">Status</span>
+          <select id="f-status">
+            <option value="">All</option>
+            <option value="active">Active</option>
+            <option value="human_takeover">Human takeover</option>
+            <option value="escalated">Escalated</option>
+            <option value="resolved">Resolved</option>
+            <option value="opted_out">Opted out</option>
+            <option value="no_reply">No reply</option>
+          </select>
+        </label>
+        <label class="field" for="f-brand">
+          <span class="field-label">Brand</span>
+          <select id="f-brand"><option value="">All</option></select>
+        </label>
+        <button id="btn-refresh" class="btn btn-ghost" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+          Refresh
+        </button>
+      </div>
+
+      <div class="nav-spacer"></div>
+
+      <div class="nav-actions">
+        <a class="btn btn-chat" href="/chat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          <span class="label">Open Chat</span>
+        </a>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle light and dark theme" title="Toggle theme">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
 
   <div class="layout">
     <section class="panel">
-      <div class="panel-head"><h2>Conversations</h2></div>
-      <div id="conv-list"><div class="empty">Loading&hellip;</div></div>
+      <div class="panel-head">
+        <h2>Conversations</h2>
+        <span class="count" id="list-count"></span>
+      </div>
+      <div id="conv-list" class="conv-list"><div class="empty">Loading&hellip;</div></div>
     </section>
 
     <section class="panel" id="detail">
-      <div class="placeholder">Select a conversation to view the transcript, timeline and NDR summary.</div>
+      <div class="placeholder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <div class="ph-title">No conversation selected</div>
+        <div>Pick a conversation to view its transcript, timeline and NDR summary.</div>
+      </div>
     </section>
   </div>
 
   <script>
     "use strict";
+
+    /* ---------- Icons (static, trusted strings) ---------- */
+    var ICON = {
+      inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+      box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 9.4l-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+      remark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+      userPlus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>',
+      check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+      alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+    };
 
     const $ = (id) => document.getElementById(id);
     const statusFilter = $("f-status");
@@ -210,20 +540,67 @@
     let selectedId = null;
     const knownBrands = new Set();
 
+    /* ---------- Theme toggle ---------- */
+    function initTheme() {
+      const root = document.documentElement;
+      const btn = $("theme-toggle");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem("theme", next); } catch (e) { /* ignore */ }
+      });
+      try {
+        const mq = window.matchMedia("(prefers-color-scheme: dark)");
+        const onChange = (e) => {
+          let stored = null;
+          try { stored = localStorage.getItem("theme"); } catch (err) { /* ignore */ }
+          if (!stored) root.setAttribute("data-theme", e.matches ? "dark" : "light");
+        };
+        if (mq.addEventListener) mq.addEventListener("change", onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      } catch (e) { /* matchMedia unavailable */ }
+    }
+
+    /* ---------- Time formatting ----------
+       The backend stores UTC but the SQLite round-trip drops the offset, so the
+       API emits naive ISO strings (e.g. "2026-12-23T08:04:25.550131"). A naive
+       datetime is interpreted as LOCAL time by JS, which would mis-shift every
+       value by the UTC offset. We therefore treat offset-less datetimes as UTC
+       and render them in the browser's local time — consistently, for both the
+       transcript and the timeline. */
+    function parseTime(iso) {
+      if (iso == null || iso === "") return null;
+      let s = String(iso).trim();
+      if (!s) return null;
+      const hasClock = /[T ]\d{1,2}:\d{2}/.test(s);
+      const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s);
+      if (hasClock && !hasZone) s += "Z";
+      const d = new Date(s);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function fmtTime(iso) {
+      const d = parseTime(iso);
+      if (!d) return iso ? String(iso) : "—";
+      return d.toLocaleString(undefined, {
+        month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      });
+    }
+
+    function fmtMoney(v) {
+      if (v == null || v === "") return null;
+      const n = Number(v);
+      if (isNaN(n)) return String(v);
+      return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    }
+
+    /* ---------- Data helpers ---------- */
     function badge(status) {
       const span = document.createElement("span");
       span.className = "badge " + (status || "");
       span.textContent = (status || "").replaceAll("_", " ");
       return span;
-    }
-
-    function fmtTime(iso) {
-      if (!iso) return "—";
-      const d = new Date(iso);
-      if (isNaN(d.getTime())) return iso;
-      return d.toLocaleString(undefined, {
-        month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-      });
     }
 
     async function fetchJson(url, options) {
@@ -232,6 +609,14 @@
       return res.json();
     }
 
+    function emptyBlock(iconHtml, text) {
+      const div = document.createElement("div");
+      div.className = "empty";
+      div.innerHTML = iconHtml + "<div>" + text + "</div>";
+      return div;
+    }
+
+    /* ---------- List ---------- */
     async function loadList() {
       const params = new URLSearchParams();
       if (statusFilter.value) params.set("status", statusFilter.value);
@@ -241,10 +626,7 @@
         items = await fetchJson("/api/conversations?" + params.toString());
       } catch (err) {
         listEl.textContent = "";
-        const div = document.createElement("div");
-        div.className = "empty";
-        div.textContent = "Could not load conversations.";
-        listEl.appendChild(div);
+        listEl.appendChild(emptyBlock(ICON.inbox, "Could not load conversations."));
         return;
       }
       for (const item of items) if (item.brand) knownBrands.add(item.brand);
@@ -272,15 +654,13 @@
       listEl.textContent = "";
       countEl.textContent = items.length + " conversation" + (items.length === 1 ? "" : "s");
       if (!items.length) {
-        const div = document.createElement("div");
-        div.className = "empty";
-        div.textContent = "No conversations match the filters.";
-        listEl.appendChild(div);
+        listEl.appendChild(emptyBlock(ICON.inbox, "No conversations match the filters."));
         return;
       }
       for (const item of items) {
         const card = document.createElement("div");
         card.className = "conv" + (String(item.conversation_id) === selectedId ? " selected" : "");
+        card.tabIndex = 0;
         card.dataset.id = String(item.conversation_id);
 
         const row1 = document.createElement("div");
@@ -293,18 +673,31 @@
 
         const row2 = document.createElement("div");
         row2.className = "row2";
-        row2.textContent = [
+        const parts = [
           item.brand || "?",
           item.reason_code || "",
           item.outcome ? "outcome: " + item.outcome : "",
           "last activity: " + fmtTime(item.last_message_at),
-        ].filter(Boolean).join(" · ");
+        ].filter(Boolean);
+        row2.innerHTML = parts
+          .map(function (p, i) { return (i ? '<span class="dot">•</span>' : "") + escapeHtml(p); })
+          .join("");
 
         card.appendChild(row1);
         card.appendChild(row2);
-        card.addEventListener("click", () => selectConversation(item.conversation_id));
+        const choose = () => selectConversation(item.conversation_id);
+        card.addEventListener("click", choose);
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); }
+        });
         listEl.appendChild(card);
       }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
     }
 
     async function selectConversation(id) {
@@ -315,6 +708,7 @@
       await loadDetail();
     }
 
+    /* ---------- Detail ---------- */
     async function loadDetail() {
       if (!selectedId) return;
       let data;
@@ -324,21 +718,29 @@
         detailEl.textContent = "";
         const div = document.createElement("div");
         div.className = "placeholder";
-        div.textContent = "Could not load this conversation (it may no longer exist).";
+        div.innerHTML = ICON.inbox + '<div class="ph-title">Unavailable</div><div>Could not load this conversation (it may no longer exist).</div>';
         detailEl.appendChild(div);
         return;
       }
       renderDetail(data);
     }
 
-    function cell(k, v) {
+    function cell(k, v, opts) {
+      opts = opts || {};
       const div = document.createElement("div");
+      div.className = "cell";
       const key = document.createElement("div");
       key.className = "k";
       key.textContent = k;
       const val = document.createElement("div");
-      val.className = "v";
-      val.textContent = v == null || v === "" ? "—" : String(v);
+      val.className = "v" + (opts.mono ? " mono" : "");
+      if (v == null || v === "") {
+        val.textContent = "—";
+      } else if (opts.html) {
+        val.innerHTML = v;
+      } else {
+        val.textContent = String(v);
+      }
       div.appendChild(key);
       div.appendChild(val);
       return div;
@@ -357,39 +759,63 @@
       detailEl.appendChild(head);
 
       const body = document.createElement("div");
-      body.className = "body";
+      body.className = "detail-body";
 
+      /* --- Summary card --- */
       const ndr = data.ndr || {};
+      const summary = document.createElement("div");
+      summary.className = "summary";
+
+      const sHead = document.createElement("div");
+      sHead.className = "summary-head";
+      sHead.innerHTML = ICON.box + "<h3>Shipment &amp; NDR summary</h3>";
+      summary.appendChild(sHead);
+
       const payment = [
         ndr.payment_mode,
-        ndr.cod_amount != null ? "₹" + ndr.cod_amount : null,
+        ndr.cod_amount != null ? '<span class="amt tnum">' + escapeHtml(fmtMoney(ndr.cod_amount)) + "</span>" : null,
       ].filter(Boolean).join(" · ");
+
+      const attempt = ndr.attempt_no != null
+        ? '<span class="tnum">#' + escapeHtml(ndr.attempt_no) + "</span>" +
+          (ndr.attempted_at ? " @ " + escapeHtml(fmtTime(ndr.attempted_at)) : "")
+        : null;
+
       const grid = document.createElement("div");
-      grid.className = "ndr-grid";
+      grid.className = "summary-grid";
       grid.appendChild(cell("Brand", ndr.brand));
-      grid.appendChild(cell("Reason", ndr.reason_code));
-      grid.appendChild(cell("Preferred language", ndr.preferred_language));
-      grid.appendChild(cell("NDR status", ndr.status));
-      grid.appendChild(cell("Payment", payment));
+      grid.appendChild(cell("Reason", ndr.reason_code, { mono: true }));
+      grid.appendChild(cell("Payment", payment, { html: true }));
       grid.appendChild(cell("Customer", ndr.customer_name));
-      grid.appendChild(cell("Phone", ndr.customer_phone));
-      grid.appendChild(cell("Attempt",
-        ndr.attempt_no != null ? "#" + ndr.attempt_no + " @ " + fmtTime(ndr.attempted_at) : null));
+      grid.appendChild(cell("Phone", ndr.customer_phone, { mono: true }));
+      grid.appendChild(cell("Attempt", attempt, { html: true }));
       grid.appendChild(cell("Address",
         [ndr.address_line1, ndr.address_city, ndr.address_pincode].filter(Boolean).join(", ")));
-      body.appendChild(grid);
+      grid.appendChild(cell("Language", ndr.preferred_language));
+      grid.appendChild(cell("NDR status", null));
+      /* Replace the last cell's value with a real badge for NDR status. */
+      const statusCell = grid.lastChild;
+      const statusVal = statusCell.querySelector(".v");
+      statusVal.textContent = "";
+      if (ndr.status) statusVal.appendChild(badge(ndr.status));
+      else statusVal.textContent = "—";
+      summary.appendChild(grid);
 
       if (ndr.courier_remark) {
         const remark = document.createElement("div");
-        remark.className = "msg system";
-        remark.textContent = "Courier remark: " + ndr.courier_remark;
-        body.appendChild(remark);
+        remark.className = "remark";
+        remark.innerHTML = ICON.remark +
+          '<div><span class="remark-k">Courier remark:</span> ' + escapeHtml(ndr.courier_remark) + "</div>";
+        summary.appendChild(remark);
       }
+      body.appendChild(summary);
 
+      /* --- Transcript --- */
+      const tWrap = document.createElement("div");
       const tTitle = document.createElement("div");
       tTitle.className = "section-title";
       tTitle.textContent = "Transcript";
-      body.appendChild(tTitle);
+      tWrap.appendChild(tTitle);
 
       const transcript = document.createElement("div");
       transcript.className = "transcript";
@@ -412,12 +838,15 @@
         none.textContent = "No messages yet.";
         transcript.appendChild(none);
       }
-      body.appendChild(transcript);
+      tWrap.appendChild(transcript);
+      body.appendChild(tWrap);
 
+      /* --- Timeline --- */
+      const eWrap = document.createElement("div");
       const eTitle = document.createElement("div");
       eTitle.className = "section-title";
       eTitle.textContent = "Timeline events";
-      body.appendChild(eTitle);
+      eWrap.appendChild(eTitle);
 
       const tl = document.createElement("ul");
       tl.className = "timeline";
@@ -428,9 +857,9 @@
         ev.textContent = e.event_type;
         li.appendChild(ev);
         if (e.detail) {
-          const det = document.createElement("span");
+          const det = document.createElement("div");
           det.className = "det";
-          det.textContent = " — " + e.detail;
+          det.textContent = e.detail;
           li.appendChild(det);
         }
         const when = document.createElement("div");
@@ -439,37 +868,83 @@
         li.appendChild(when);
         tl.appendChild(li);
       }
-      body.appendChild(tl);
+      if (!data.timeline.length) {
+        const none = document.createElement("li");
+        none.textContent = "No timeline events.";
+        none.style.color = "var(--text-3)";
+        tl.appendChild(none);
+      }
+      eWrap.appendChild(tl);
+      body.appendChild(eWrap);
 
+      /* --- Actions --- */
       const actions = document.createElement("div");
       actions.className = "actions";
-      const takeoverBtn = document.createElement("button");
-      takeoverBtn.className = "danger";
-      takeoverBtn.type = "button";
       const takenOver = data.status === "human_takeover";
-      takeoverBtn.textContent = takenOver ? "Taken over by desk" : "Human Takeover";
-      takeoverBtn.disabled = takenOver;
-      takeoverBtn.addEventListener("click", () => takeover(data.conversation_id));
-      actions.appendChild(takeoverBtn);
+      const note = document.createElement("span");
+      note.className = "takeover-note";
+      actions.appendChild(buildTakeoverButton(data.conversation_id, takenOver, note));
+      actions.appendChild(note);
       body.appendChild(actions);
 
       detailEl.appendChild(body);
     }
 
-    async function takeover(id) {
-      if (!window.confirm("Hand this conversation to a human operator? The bot will stop replying.")) {
-        return;
+    function buildTakeoverButton(conversationId, takenOver, note) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-handover";
+      let armed = false;
+      let timer = null;
+
+      function reset() {
+        armed = false;
+        if (timer) { clearTimeout(timer); timer = null; }
+        btn.classList.remove("armed");
+        btn.innerHTML = ICON.userPlus + " Human Takeover";
       }
-      try {
-        await fetchJson("/api/conversations/" + id + "/takeover", { method: "POST" });
-      } catch (err) {
-        window.alert("Takeover failed. Please try again.");
-        return;
+
+      if (takenOver) {
+        btn.classList.add("done");
+        btn.disabled = true;
+        btn.innerHTML = ICON.check + " Taken over by desk";
+        return btn;
       }
-      await loadDetail();
-      await loadList();
+
+      btn.innerHTML = ICON.userPlus + " Human Takeover";
+      btn.addEventListener("click", async function () {
+        if (!armed) {
+          armed = true;
+          btn.classList.add("armed");
+          btn.innerHTML = ICON.alert + " Confirm handover?";
+          if (note) note.textContent = "Click again to hand this to a human operator.";
+          timer = setTimeout(reset, 4000);
+          return;
+        }
+        if (timer) { clearTimeout(timer); timer = null; }
+        armed = false;
+        btn.classList.remove("armed");
+        btn.disabled = true;
+        btn.innerHTML = ICON.userPlus + " Handing over…";
+        if (note) { note.className = "takeover-note"; note.textContent = ""; }
+        try {
+          await fetchJson("/api/conversations/" + conversationId + "/takeover", { method: "POST" });
+        } catch (err) {
+          btn.disabled = false;
+          reset();
+          if (note) {
+            note.className = "takeover-error";
+            note.textContent = "Takeover failed. Please try again.";
+          }
+          return;
+        }
+        await loadDetail();
+        await loadList();
+      });
+      return btn;
     }
 
+    /* ---------- Boot ---------- */
     statusFilter.addEventListener("change", loadList);
     brandFilter.addEventListener("change", loadList);
     $("btn-refresh").addEventListener("click", () => {
@@ -477,6 +952,7 @@
       if (selectedId) loadDetail();
     });
 
+    initTheme();
     loadList();
     setInterval(loadList, 10000);
   </script>
