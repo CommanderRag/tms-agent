@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import StrEnum
@@ -151,8 +152,20 @@ class AgentReply:
 
 
 def _normalize(text: str) -> str:
-    """Lowercase, drop punctuation, collapse whitespace — for token checks."""
-    return " ".join(re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE).split()).casefold()
+    """Lowercase, drop punctuation, collapse whitespace — for token checks.
+
+    Unicode combining marks (Devanagari/Tamil vowel signs, anusvara) are
+    kept: Python's ``\\w`` excludes them, so a naive ``[^\\w\\s]`` strip
+    would shred tokens like "हाँ" or "சரி" into unmatchable fragments and
+    the confirmation fast path would never fire for those scripts.
+    """
+    cleaned = "".join(
+        ch
+        if unicodedata.category(ch)[0] in ("L", "N", "M") or ch == "_"
+        else " "
+        for ch in text
+    )
+    return " ".join(cleaned.split()).casefold()
 
 
 _CONFIRM_TOKENS = frozenset(
