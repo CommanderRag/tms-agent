@@ -8,12 +8,12 @@ locally / Postgres in prod, vanilla static UI (ops console + customer web chat).
 
 ## Pilot pack inputs
 
-- client_brief.md: what Dellivery wants and the constraints.
-- kickoff_transcript.md: the kick-off call. Messy, like real ones.
-- ndr_events.jsonl: 2,000 NDR events as the TMS sandbox seeds them.
-- sample_conversations.jsonl: 300 customer conversations (English, Hindi, Hinglish, Tamil) with the gold outcome for each, for your eval harness. customer_turns are what the customer writes, in order; an empty list means the customer never replies.
+- `client_brief.md`: what Dellivery wants and the constraints.
+- `kickoff_transcript.md`: the kick-off call. Messy, like real ones.
+- `ndr_events.jsonl`: 2,000 NDR events as the TMS sandbox seeds them.
+- `sample_conversations.jsonl`: 300 customer conversations (English, Hindi, Hinglish, Tamil) with the gold outcome for each, for your eval harness. `customer_turns` are what the customer writes, in order; an empty list means the customer never replies.
 
-TMS sandbox: https://d2fx6o52qv8n2b.cloudfront.net (docs at /). Create a key with POST /v1/sandbox/tenants. Each key gets its own copy of these 2,000 NDR events, with its own AWB and NDR id prefix and fresh attempt times.
+TMS sandbox: https://d2fx6o52qv8n2b.cloudfront.net (docs at `/`). Create a key with `POST /v1/sandbox/tenants`. Each key gets its own copy of these 2,000 NDR events, with its own AWB and NDR id prefix and fresh attempt times.
 
 ## Local development
 
@@ -40,6 +40,28 @@ With the server running:
 - Customer web chat: http://127.0.0.1:8000/chat
 - Interactive API docs: http://127.0.0.1:8000/docs
 
+## Test logins & live testing
+
+- **Auth:** No login required for the Ops Console (`/`) or Customer Web Chat (`/chat`).
+- **Live deployment:** https://tms-agent-4h02.onrender.com (Ops Console: `/`, Web Chat: `/chat`, Health: `/health`, Metrics: `/api/metrics`).
+- **Live test AWB:** Create a tenant key with `POST /v1/sandbox/tenants`, list seeded AWBs via `GET /v1/ndr` (with `Authorization: Bearer <TMS_API_KEY>`), and enter any returned AWB at `/chat`.
+
+## Feature status
+
+| Area | Requirement | Status | Notes |
+| --- | --- | --- | --- |
+| M1 | Discovery note (`docs/discovery.md`) | Done | Users, current process, success metrics, scope/non-scope, risks |
+| M2 | TMS integration | Done | Retries with backoff, rate limiting, pagination, idempotent write-backs |
+| M3 | Conversation agent | Done | EN/Hinglish/HI/TA, structured outcomes, confirmation step, reminder, refusal/abuse handling |
+| M4 | Write-back & timeline | Done | Reattempt, address update, RTO, prepaid switch, opt-out + full event timeline |
+| M5 | Ops console | Done | Live list, filters, light/dark mode, KPI metrics strip (`/api/metrics`), human takeover |
+| M6 | Safety | Done | PII masking, no-promise guardrails, `STOP` opt-out |
+| G1 | Eval harness (300 convos) | Done | `scripts/run_eval.py` with accuracy & estimated INR cost |
+| G2 | Per-brand config | Done | `app/brand_config.py` |
+| Bonus | Pincode serviceability check | Done | Live `GET /v1/pincodes/{pincode}` validation during address updates |
+| Bonus | Hindi & Tamil script replies | Done | Localized opening templates + multilingual agent replies |
+| Bonus | Outbound voice call | Not built | `handle_no_reply()` currently escalates to ops desk |
+
 ## Tests
 
 ```bash
@@ -64,8 +86,9 @@ mocked, so the sandbox is never touched.
 | Endpoint | Method | Description |
 | --- | --- | --- |
 | `/health` | GET | Liveness probe: DB check + TMS/eval configuration status |
-| `/` | GET | Ops console UI (static) |
-| `/chat` | GET | Customer web chat UI (static) |
+| `/` | GET | Ops console UI (static, light/dark mode, KPI strip) |
+| `/chat` | GET | Customer web chat UI (static, light/dark mode) |
+| `/api/metrics` | GET | Live KPI counts: `contacted`, `resolved`, `rescued_pct`, `avg_time_to_resolve_minutes` |
 | `/api/conversations` | GET | Recent conversations with NDR summary; `status` / `brand` filters |
 | `/api/conversations/{id}` | GET | Full detail: ordered messages + timeline events |
 | `/api/conversations/{id}/takeover` | POST | Hand the conversation to the ops desk (`human_takeover`) |
@@ -85,3 +108,9 @@ The image runs `uvicorn app.main:app` on `$PORT` (default 8000) as a non-root
 user and health-checks `/health`. `render.yaml` deploys the same image to Render
 (`healthCheckPath: /health`); set `TMS_API_KEY`, `LLM_API_KEY` and `DATABASE_URL`
 (Postgres) in the Render dashboard.
+
+## AI usage log
+
+- **BharatCode (Qwen 4 35B A3B):** Used to implement `app/` modules, static UI polish (light/dark mode, KPI strip), and `GET /api/metrics`.
+- **Gemini:** Used for debugging Docker/port conflicts, TMS sandbox setup, requirement/rubric gap review, and README/ARCHITECTURE/submission checklist verification.
+- All generated code was reviewed, tested locally (`pytest -q`, 103 tests passing), and verified live against the TMS sandbox and Render deployment.
