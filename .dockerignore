@@ -1,0 +1,18 @@
+# Version control & tooling
+.git
+.gitignore
+.pytest_cache/
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets & local data — never baked into the image
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Dev/test assets the runtime image does not need
+tests/
+docs/
+*.jsonl

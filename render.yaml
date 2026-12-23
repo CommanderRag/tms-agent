@@ -1,0 +1,39 @@
+# Render blueprint — Dellivery NDR rescue pilot (Checkpoint 4, Step 4B).
+# Connect this repo in Render (New + → Blueprint) and it provisions the web
+# service from the Dockerfile below. Spec: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free            # upgrade to starter for an always-on pilot demo
+    region: singapore     # closest Render region to India
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # --- TMS sandbox ---------------------------------------------------
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      # Sandbox key — create with: POST /v1/sandbox/tenants {"name": "..."}
+      # Set the value in the Render dashboard (secret, not synced).
+      - key: TMS_API_KEY
+        sync: false
+      # --- Database -------------------------------------------------------
+      # Local dev defaults to SQLite (./dellivery.db inside the container).
+      # For the pilot, point this at Postgres, e.g.:
+      #   postgresql+asyncpg://user:password@host:5432/dellivery
+      - key: DATABASE_URL
+        sync: false
+      # --- Feature flags ----------------------------------------------------
+      # true mounts the /api/eval/* grader hooks (eval harness only).
+      - key: ENABLE_EVAL_HOOKS
+        value: "false"
+      # --- LLM client -------------------------------------------------------
+      # OpenAI-compatible chat completions (OpenRouter / Groq / Gemini proxy).
+      - key: LLM_BASE_URL
+        value: https://openrouter.ai/api/v1
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: openai/gpt-4o-mini
