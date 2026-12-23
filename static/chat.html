@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery — Delivery Support Chat</title>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --panel: #ffffff;
+      --border: #e2e8f0;
+      --text: #17233d;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 640px;
+      margin: 24px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 48px);
+      min-height: 480px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+    }
+    .card-head {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-head .title { font-weight: 600; font-size: 15px; }
+    .card-head .sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #93c5fd;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      white-space: nowrap;
+    }
+    #start-view { padding: 28px 22px; }
+    #start-view h2 { margin: 0 0 6px; font-size: 18px; }
+    #start-view p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .start-row { display: flex; gap: 10px; }
+    input {
+      font: inherit;
+      font-size: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      flex: 1;
+      min-width: 0;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent); }
+    button {
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:disabled { opacity: .55; cursor: default; }
+    .error { color: #dc2626; font-size: 13px; margin-top: 10px; min-height: 18px; }
+    #chat-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #f8fafc;
+    }
+    .msg {
+      max-width: 82%;
+      padding: 9px 13px;
+      border-radius: 13px;
+      font-size: 14px;
+      line-height: 1.45;
+      word-wrap: break-word;
+    }
+    .msg .when { display: block; font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+    .msg.agent { align-self: flex-start; background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .msg.customer { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 4px; }
+    .msg.customer .when { color: #bfdbfe; }
+    .msg.system { align-self: center; background: #fffbeb; border: 1px dashed #fcd34d; color: #92400e; font-size: 12.5px; }
+    .hint { font-size: 11.5px; color: var(--muted); padding: 8px 16px 0; }
+    #composer { display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--border); background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <div class="title">Dellivery Delivery Support</div>
+        <div class="sub" id="head-sub">NDR rescue chat</div>
+      </div>
+      <span class="badge" id="state-badge" hidden></span>
+    </div>
+
+    <div id="start-view">
+      <h2>Fix your delivery</h2>
+      <p>
+        Your delivery could not be completed. Enter your tracking number (AWB) below and
+        our assistant will help you reschedule the delivery, correct the address, or switch
+        to online payment.
+      </p>
+      <div class="start-row">
+        <input id="awb" type="text" placeholder="Tracking number (AWB)" autocomplete="off" spellcheck="false">
+        <button id="start-btn" type="button">Start chat</button>
+      </div>
+      <div class="error" id="start-error"></div>
+    </div>
+
+    <div id="chat-view" hidden>
+      <div id="messages"></div>
+      <div class="hint">Type STOP anytime to opt out — we will never message you again.</div>
+      <form id="composer">
+        <input id="text" type="text" placeholder="Type a message…" autocomplete="off">
+        <button id="send-btn" type="submit">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+    const startView = $("start-view");
+    const chatView = $("chat-view");
+    const awbInput = $("awb");
+    const startBtn = $("start-btn");
+    const startError = $("start-error");
+    const messagesEl = $("messages");
+    const composer = $("composer");
+    const textInput = $("text");
+    const sendBtn = $("send-btn");
+    const stateBadge = $("state-badge");
+    const headSub = $("head-sub");
+
+    const STATE_LABELS = {
+      init: "Starting",
+      collecting: "In progress",
+      awaiting_confirmation: "Awaiting your confirmation",
+      confirmed: "Confirmed",
+      resolved: "Resolved",
+      opted_out: "Opted out",
+      closed_politely: "Closed",
+      escalated_no_reply: "Escalated",
+      human_takeover: "Support desk",
+    };
+
+    let conversationId = null;
+
+    function nowTime() {
+      return new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function addMessage(role, text) {
+      const kind = role === "customer" ? "customer" : role === "agent" ? "agent" : "system";
+      const msg = document.createElement("div");
+      msg.className = "msg " + kind;
+      const body = document.createElement("span");
+      body.textContent = text;
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = nowTime();
+      msg.appendChild(body);
+      msg.appendChild(when);
+      messagesEl.appendChild(msg);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function setState(state) {
+      stateBadge.hidden = !state;
+      stateBadge.textContent = STATE_LABELS[state] || state;
+    }
+
+    async function startChat() {
+      const awb = awbInput.value.trim();
+      if (!awb) {
+        startError.textContent = "Please enter your tracking number.";
+        return;
+      }
+      startError.textContent = "";
+      startBtn.disabled = true;
+      let data;
+      try {
+        const res = await fetch("/api/chat/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ awb }),
+        });
+        if (res.status === 404) throw new Error("not-found");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        data = await res.json();
+      } catch (err) {
+        startError.textContent = err.message === "not-found"
+          ? "We couldn't find a delivery for that tracking number. Please check it and try again."
+          : "Something went wrong. Please try again.";
+        startBtn.disabled = false;
+        return;
+      }
+      conversationId = data.conversation_id;
+      headSub.textContent = "AWB " + awb;
+      startView.hidden = true;
+      chatView.hidden = false;
+      for (const m of data.messages) addMessage(m.role, m.text);
+      textInput.focus();
+    }
+
+    async function sendMessage(text) {
+      addMessage("customer", text);
+      sendBtn.disabled = true;
+      textInput.disabled = true;
+      try {
+        const res = await fetch("/api/chat/" + conversationId + "/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (data.reply) addMessage("agent", data.reply);
+        setState(data.state);
+      } catch (err) {
+        addMessage("system", "That message could not be sent. Please try again.");
+      } finally {
+        sendBtn.disabled = false;
+        textInput.disabled = false;
+        textInput.focus();
+      }
+    }
+
+    startBtn.addEventListener("click", startChat);
+    awbInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") startChat();
+    });
+    composer.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = textInput.value.trim();
+      if (!text || !conversationId) return;
+      textInput.value = "";
+      sendMessage(text);
+    });
+  </script>
+</body>
+</html>

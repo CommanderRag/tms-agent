@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery Ops Console</title>
+  <style>
+    :root {
+      --bg: #f3f5f9;
+      --panel: #ffffff;
+      --border: #e2e8f0;
+      --text: #17233d;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 24px;
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 17px; }
+    header .sub { color: #94a3b8; font-size: 13px; }
+    header a { margin-left: auto; color: #93c5fd; font-size: 13px; text-decoration: none; }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 14px 24px;
+    }
+    .toolbar label { font-size: 13px; color: var(--muted); }
+    select, button {
+      font: inherit;
+      font-size: 13px;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.danger { background: var(--red); border-color: var(--red); color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    .layout {
+      display: grid;
+      grid-template-columns: 400px minmax(0, 1fr);
+      gap: 16px;
+      padding: 0 24px 24px;
+      align-items: start;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: #f8fafc;
+    }
+    .panel-head h2 {
+      margin: 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--muted);
+    }
+    .count { font-size: 12px; color: var(--muted); }
+    #conv-list { max-height: calc(100vh - 200px); overflow-y: auto; }
+    .conv {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .conv:hover { background: #f8fafc; }
+    .conv.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+    .conv .row1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .awb { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; font-size: 13px; }
+    .conv .row2 { margin-top: 4px; font-size: 12px; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      white-space: nowrap;
+      background: #e5e7eb;
+      color: #4b5563;
+    }
+    .badge.active { background: #dbeafe; color: #1d4ed8; }
+    .badge.resolved { background: #d1fae5; color: #047857; }
+    .badge.human_takeover, .badge.escalated { background: #fef3c7; color: #b45309; }
+    .badge.open, .badge.contacted { background: #e0e7ff; color: #4338ca; }
+    .badge.rto { background: #fee2e2; color: #b91c1c; }
+    .empty { padding: 32px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+    .placeholder { padding: 48px 24px; text-align: center; color: var(--muted); font-size: 14px; }
+    #detail .body { padding: 16px; }
+    .ndr-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 10px 16px;
+      margin-bottom: 16px;
+    }
+    .ndr-grid .k { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+    .ndr-grid .v { font-size: 13px; margin-top: 2px; word-break: break-word; }
+    .section-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: var(--muted);
+      margin: 18px 0 8px;
+    }
+    .transcript { display: flex; flex-direction: column; gap: 8px; }
+    .msg {
+      max-width: 82%;
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      word-wrap: break-word;
+    }
+    .msg .meta { display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+    .msg.agent { align-self: flex-start; background: #f1f5f9; border-bottom-left-radius: 4px; }
+    .msg.customer { align-self: flex-end; background: var(--accent-soft); border: 1px solid #bfdbfe; border-bottom-right-radius: 4px; }
+    .msg.system { align-self: center; background: #fffbeb; border: 1px dashed #fcd34d; font-size: 12px; color: #92400e; }
+    .timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
+    .timeline li { padding: 6px 0 6px 14px; position: relative; font-size: 12.5px; }
+    .timeline li::before {
+      content: "";
+      position: absolute;
+      left: -5px;
+      top: 12px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .timeline .ev { font-weight: 600; font-family: ui-monospace, monospace; font-size: 12px; }
+    .timeline .det { color: var(--muted); }
+    .timeline .when { color: var(--muted); font-size: 11px; }
+    .actions { display: flex; gap: 10px; margin-top: 18px; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dellivery Ops Console</h1>
+    <span class="sub">NDR rescue pilot &mdash; Gurugram desk</span>
+    <a href="/chat">Customer web chat &rarr;</a>
+  </header>
+
+  <div class="toolbar">
+    <label for="f-status">Status</label>
+    <select id="f-status">
+      <option value="">All</option>
+      <option value="active">Active</option>
+      <option value="human_takeover">Human takeover</option>
+      <option value="escalated">Escalated</option>
+      <option value="resolved">Resolved</option>
+      <option value="opted_out">Opted out</option>
+      <option value="no_reply">No reply</option>
+    </select>
+    <label for="f-brand">Brand</label>
+    <select id="f-brand"><option value="">All</option></select>
+    <button id="btn-refresh" class="primary" type="button">Refresh</button>
+    <span class="count" id="list-count"></span>
+  </div>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="panel-head"><h2>Conversations</h2></div>
+      <div id="conv-list"><div class="empty">Loading&hellip;</div></div>
+    </section>
+
+    <section class="panel" id="detail">
+      <div class="placeholder">Select a conversation to view the transcript, timeline and NDR summary.</div>
+    </section>
+  </div>
+
+  <script>
+    "use strict";
+
+    const $ = (id) => document.getElementById(id);
+    const statusFilter = $("f-status");
+    const brandFilter = $("f-brand");
+    const listEl = $("conv-list");
+    const detailEl = $("detail");
+    const countEl = $("list-count");
+
+    let selectedId = null;
+    const knownBrands = new Set();
+
+    function badge(status) {
+      const span = document.createElement("span");
+      span.className = "badge " + (status || "");
+      span.textContent = (status || "").replaceAll("_", " ");
+      return span;
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return iso;
+      return d.toLocaleString(undefined, {
+        month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      });
+    }
+
+    async function fetchJson(url, options) {
+      const res = await fetch(url, options);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }
+
+    async function loadList() {
+      const params = new URLSearchParams();
+      if (statusFilter.value) params.set("status", statusFilter.value);
+      if (brandFilter.value) params.set("brand", brandFilter.value);
+      let items;
+      try {
+        items = await fetchJson("/api/conversations?" + params.toString());
+      } catch (err) {
+        listEl.textContent = "";
+        const div = document.createElement("div");
+        div.className = "empty";
+        div.textContent = "Could not load conversations.";
+        listEl.appendChild(div);
+        return;
+      }
+      for (const item of items) if (item.brand) knownBrands.add(item.brand);
+      renderBrandOptions();
+      renderList(items);
+    }
+
+    function renderBrandOptions() {
+      const current = brandFilter.value;
+      brandFilter.textContent = "";
+      const all = document.createElement("option");
+      all.value = "";
+      all.textContent = "All";
+      brandFilter.appendChild(all);
+      for (const brand of [...knownBrands].sort()) {
+        const opt = document.createElement("option");
+        opt.value = brand;
+        opt.textContent = brand;
+        brandFilter.appendChild(opt);
+      }
+      brandFilter.value = current;
+    }
+
+    function renderList(items) {
+      listEl.textContent = "";
+      countEl.textContent = items.length + " conversation" + (items.length === 1 ? "" : "s");
+      if (!items.length) {
+        const div = document.createElement("div");
+        div.className = "empty";
+        div.textContent = "No conversations match the filters.";
+        listEl.appendChild(div);
+        return;
+      }
+      for (const item of items) {
+        const card = document.createElement("div");
+        card.className = "conv" + (String(item.conversation_id) === selectedId ? " selected" : "");
+        card.dataset.id = String(item.conversation_id);
+
+        const row1 = document.createElement("div");
+        row1.className = "row1";
+        const awb = document.createElement("span");
+        awb.className = "awb";
+        awb.textContent = item.awb || "(no AWB)";
+        row1.appendChild(awb);
+        row1.appendChild(badge(item.status));
+
+        const row2 = document.createElement("div");
+        row2.className = "row2";
+        row2.textContent = [
+          item.brand || "?",
+          item.reason_code || "",
+          item.outcome ? "outcome: " + item.outcome : "",
+          "last activity: " + fmtTime(item.last_message_at),
+        ].filter(Boolean).join(" · ");
+
+        card.appendChild(row1);
+        card.appendChild(row2);
+        card.addEventListener("click", () => selectConversation(item.conversation_id));
+        listEl.appendChild(card);
+      }
+    }
+
+    async function selectConversation(id) {
+      selectedId = String(id);
+      for (const card of listEl.querySelectorAll(".conv")) {
+        card.classList.toggle("selected", card.dataset.id === selectedId);
+      }
+      await loadDetail();
+    }
+
+    async function loadDetail() {
+      if (!selectedId) return;
+      let data;
+      try {
+        data = await fetchJson("/api/conversations/" + selectedId);
+      } catch (err) {
+        detailEl.textContent = "";
+        const div = document.createElement("div");
+        div.className = "placeholder";
+        div.textContent = "Could not load this conversation (it may no longer exist).";
+        detailEl.appendChild(div);
+        return;
+      }
+      renderDetail(data);
+    }
+
+    function cell(k, v) {
+      const div = document.createElement("div");
+      const key = document.createElement("div");
+      key.className = "k";
+      key.textContent = k;
+      const val = document.createElement("div");
+      val.className = "v";
+      val.textContent = v == null || v === "" ? "—" : String(v);
+      div.appendChild(key);
+      div.appendChild(val);
+      return div;
+    }
+
+    function renderDetail(data) {
+      detailEl.textContent = "";
+
+      const head = document.createElement("div");
+      head.className = "panel-head";
+      const h2 = document.createElement("h2");
+      h2.textContent = "Conversation " + data.conversation_id +
+        (data.ndr && data.ndr.awb ? " · " + data.ndr.awb : "");
+      head.appendChild(h2);
+      head.appendChild(badge(data.status));
+      detailEl.appendChild(head);
+
+      const body = document.createElement("div");
+      body.className = "body";
+
+      const ndr = data.ndr || {};
+      const payment = [
+        ndr.payment_mode,
+        ndr.cod_amount != null ? "₹" + ndr.cod_amount : null,
+      ].filter(Boolean).join(" · ");
+      const grid = document.createElement("div");
+      grid.className = "ndr-grid";
+      grid.appendChild(cell("Brand", ndr.brand));
+      grid.appendChild(cell("Reason", ndr.reason_code));
+      grid.appendChild(cell("Preferred language", ndr.preferred_language));
+      grid.appendChild(cell("NDR status", ndr.status));
+      grid.appendChild(cell("Payment", payment));
+      grid.appendChild(cell("Customer", ndr.customer_name));
+      grid.appendChild(cell("Phone", ndr.customer_phone));
+      grid.appendChild(cell("Attempt",
+        ndr.attempt_no != null ? "#" + ndr.attempt_no + " @ " + fmtTime(ndr.attempted_at) : null));
+      grid.appendChild(cell("Address",
+        [ndr.address_line1, ndr.address_city, ndr.address_pincode].filter(Boolean).join(", ")));
+      body.appendChild(grid);
+
+      if (ndr.courier_remark) {
+        const remark = document.createElement("div");
+        remark.className = "msg system";
+        remark.textContent = "Courier remark: " + ndr.courier_remark;
+        body.appendChild(remark);
+      }
+
+      const tTitle = document.createElement("div");
+      tTitle.className = "section-title";
+      tTitle.textContent = "Transcript";
+      body.appendChild(tTitle);
+
+      const transcript = document.createElement("div");
+      transcript.className = "transcript";
+      for (const m of data.messages) {
+        const msg = document.createElement("div");
+        const role = m.role === "customer" ? "customer" : m.role === "agent" ? "agent" : "system";
+        msg.className = "msg " + role;
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = m.role.replaceAll("_", " ") + " · " + fmtTime(m.created_at);
+        const text = document.createElement("span");
+        text.textContent = m.content;
+        msg.appendChild(meta);
+        msg.appendChild(text);
+        transcript.appendChild(msg);
+      }
+      if (!data.messages.length) {
+        const none = document.createElement("div");
+        none.className = "empty";
+        none.textContent = "No messages yet.";
+        transcript.appendChild(none);
+      }
+      body.appendChild(transcript);
+
+      const eTitle = document.createElement("div");
+      eTitle.className = "section-title";
+      eTitle.textContent = "Timeline events";
+      body.appendChild(eTitle);
+
+      const tl = document.createElement("ul");
+      tl.className = "timeline";
+      for (const e of data.timeline) {
+        const li = document.createElement("li");
+        const ev = document.createElement("span");
+        ev.className = "ev";
+        ev.textContent = e.event_type;
+        li.appendChild(ev);
+        if (e.detail) {
+          const det = document.createElement("span");
+          det.className = "det";
+          det.textContent = " — " + e.detail;
+          li.appendChild(det);
+        }
+        const when = document.createElement("div");
+        when.className = "when";
+        when.textContent = fmtTime(e.occurred_at);
+        li.appendChild(when);
+        tl.appendChild(li);
+      }
+      body.appendChild(tl);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const takeoverBtn = document.createElement("button");
+      takeoverBtn.className = "danger";
+      takeoverBtn.type = "button";
+      const takenOver = data.status === "human_takeover";
+      takeoverBtn.textContent = takenOver ? "Taken over by desk" : "Human Takeover";
+      takeoverBtn.disabled = takenOver;
+      takeoverBtn.addEventListener("click", () => takeover(data.conversation_id));
+      actions.appendChild(takeoverBtn);
+      body.appendChild(actions);
+
+      detailEl.appendChild(body);
+    }
+
+    async function takeover(id) {
+      if (!window.confirm("Hand this conversation to a human operator? The bot will stop replying.")) {
+        return;
+      }
+      try {
+        await fetchJson("/api/conversations/" + id + "/takeover", { method: "POST" });
+      } catch (err) {
+        window.alert("Takeover failed. Please try again.");
+        return;
+      }
+      await loadDetail();
+      await loadList();
+    }
+
+    statusFilter.addEventListener("change", loadList);
+    brandFilter.addEventListener("change", loadList);
+    $("btn-refresh").addEventListener("click", () => {
+      loadList();
+      if (selectedId) loadDetail();
+    });
+
+    loadList();
+    setInterval(loadList, 10000);
+  </script>
+</body>
+</html>

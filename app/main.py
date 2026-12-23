@@ -11,14 +11,16 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from .agent import ConversationState, Outcome, RescueAgent, detect_language
+from .agent import AgentReply, ConversationState, Outcome, RescueAgent, detect_language
 from .brand_config import SUPPORTED_LANGUAGES, BrandConfig, get_brand_config
 from .config import Settings, get_settings
 from .db import SessionFactory, dispose_engine, engine, init_db
@@ -55,6 +57,36 @@ class EvalPostMessageRequest(BaseModel):
 
 class EvalPostMessageResponse(BaseModel):
     messages: list[EvalMessageItem]
+
+
+class ChatStartRequest(BaseModel):
+    awb: str
+
+
+class ChatMessageItem(BaseModel):
+    role: str
+    text: str
+
+
+class ChatStartResponse(BaseModel):
+    conversation_id: str
+    messages: list[ChatMessageItem]
+
+
+class ChatPostMessageRequest(BaseModel):
+    text: str
+
+
+class ChatPostMessageResponse(BaseModel):
+    reply: str
+    state: str
+    timeline: list[dict[str, Any]]
+
+
+class TakeoverResponse(BaseModel):
+    conversation_id: str
+    status: str
+    timeline: list[dict[str, Any]]
 
 
 class _ScopedTMSClient:
@@ -221,7 +253,9 @@ def _map_conversation_status(state: ConversationState) -> str:
         return "opted_out"
     if state is ConversationState.ESCALATED_NO_REPLY:
         return "no_reply"
-    if state in (ConversationState.HUMAN_TAKEOVER, ConversationState.CLOSED_POLITELY):
+    if state is ConversationState.HUMAN_TAKEOVER:
+        return "human_takeover"
+    if state is ConversationState.CLOSED_POLITELY:
         return "escalated"
     return "active"
 
@@ -250,6 +284,167 @@ def _parse_event_time(value: str | None) -> datetime | None:
         return None
 
 
+def _iso(value: datetime | None) -> str | None:
+    """ISO-8601 string for *value*, or ``None`` when unset."""
+    return value.isoformat() if value else None
+
+
+def _parse_conversation_id(conversation_id: str) -> int:
+    """Integer conversation id, or a 404 when the path segment is not one."""
+    try:
+        return int(conversation_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=404, detail=f"unknown conversation {conversation_id}"
+        )
+
+
+def _derive_outcome(ndr_status: str) -> str | None:
+    """Customer-facing outcome label derived from the NDR lifecycle status."""
+    if ndr_status in ("resolved", "rto", "opted_out"):
+        return ndr_status
+    return None
+
+
+def _ndr_summary_dict(ndr: ShipmentNDR) -> dict[str, Any]:
+    """JSON-safe NDR summary for the ops console."""
+    return {
+        "ndr_id": ndr.ndr_id,
+        "awb": ndr.awb,
+        "brand": ndr.brand,
+        "reason_code": ndr.reason_code,
+        "courier_remark": ndr.courier_remark,
+        "payment_mode": ndr.payment_mode,
+        "cod_amount": float(ndr.cod_amount) if ndr.cod_amount is not None else None,
+        "customer_name": ndr.customer_name,
+        "customer_phone": ndr.customer_phone,
+        "preferred_language": ndr.customer_preferred_language,
+        "address_line1": ndr.address_line1,
+        "address_city": ndr.address_city,
+        "address_pincode": ndr.address_pincode,
+        "attempt_no": ndr.attempt_no,
+        "attempted_at": _iso(ndr.attempted_at),
+        "status": ndr.status,
+        "items": ndr.items or [],
+    }
+
+
+async def _open_conversation(
+    session: AsyncSession,
+    ndr: NDREvent,
+    *,
+    channel: str,
+    language: str,
+    brand: BrandConfig,
+) -> tuple[str, str]:
+    """Upsert the NDR row, then create the Conversation, opening message and
+    ``conversation.opened`` timeline event.
+
+    The TMS event is the source of truth, so a re-open for the same ``ndr_id``
+    refreshes the system-of-record copy. Commits and returns
+    ``(conversation_id, opening_text)``.
+    """
+    ndr_row = await session.scalar(
+        select(ShipmentNDR).where(ShipmentNDR.ndr_id == ndr.ndr_id)
+    )
+    if ndr_row is None:
+        ndr_row = ShipmentNDR(ndr_id=ndr.ndr_id, awb=ndr.awb, status="open")
+        session.add(ndr_row)
+        await session.flush()
+    ndr_row.brand = ndr.brand
+    ndr_row.reason_code = ndr.reason_code
+    ndr_row.courier_remark = ndr.courier_remark
+    ndr_row.attempt_no = ndr.attempt_no
+    ndr_row.attempted_at = ndr.attempted_at
+    ndr_row.payment_mode = ndr.payment_mode
+    ndr_row.cod_amount = (
+        Decimal(str(ndr.cod_amount)) if ndr.cod_amount is not None else None
+    )
+    ndr_row.customer_name = ndr.customer.name
+    ndr_row.customer_phone = ndr.customer.phone
+    ndr_row.customer_preferred_language = ndr.customer.preferred_language
+    ndr_row.address_line1 = ndr.address.line1
+    ndr_row.address_city = ndr.address.city
+    ndr_row.address_pincode = ndr.address.pincode
+    ndr_row.items = [item.model_dump(mode="json") for item in ndr.items]
+
+    conversation = Conversation(
+        shipment_ndr_id=ndr_row.id,
+        channel=channel,
+        customer_phone=ndr.customer.phone,
+        language=language,
+        status="active",
+    )
+    session.add(conversation)
+    await session.flush()
+
+    opening = _build_opening_message(ndr, brand, language)
+    session.add(
+        Message(
+            conversation_id=conversation.id,
+            role="agent",
+            content=opening,
+            language=language,
+            meta={"event": "opening"},
+        )
+    )
+    session.add(
+        TimelineEvent(
+            shipment_ndr_id=ndr_row.id,
+            conversation_id=conversation.id,
+            event_type="conversation.opened",
+            detail=f"opening message sent ({language})",
+            payload={"awb": ndr.awb, "language": language},
+        )
+    )
+    await session.commit()
+    return str(conversation.id), opening
+
+
+async def _persist_agent_turn(
+    conversation_id: str, agent: RescueAgent, reply: AgentReply
+) -> None:
+    """Persist the agent reply + timeline events of one handled turn and roll
+    the Conversation/NDR statuses forward."""
+    async with SessionFactory() as session:
+        conversation = await session.get(Conversation, int(conversation_id))
+        if conversation is None:
+            return
+        ndr_row = await session.scalar(
+            select(ShipmentNDR).where(ShipmentNDR.id == conversation.shipment_ndr_id)
+        )
+        if reply.reply:
+            session.add(
+                Message(
+                    conversation_id=conversation.id,
+                    role="agent",
+                    content=reply.reply,
+                    language=agent.language,
+                    meta={
+                        "state": reply.state.value,
+                        "outcome": reply.outcome.value if reply.outcome else None,
+                    },
+                )
+            )
+        for event in reply.timeline:
+            session.add(
+                TimelineEvent(
+                    shipment_ndr_id=conversation.shipment_ndr_id,
+                    conversation_id=conversation.id,
+                    event_type=str(event.get("event", "unknown")),
+                    detail=event.get("detail"),
+                    payload=event.get("payload"),
+                    occurred_at=_parse_event_time(event.get("at")),
+                )
+            )
+        conversation.status = _map_conversation_status(agent.state)
+        conversation.language = agent.language
+        conversation.last_message_at = _utcnow()
+        if ndr_row is not None:
+            ndr_row.status = _map_ndr_status(reply.outcome, ndr_row.status)
+        await session.commit()
+
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -270,6 +465,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Eval-hook sessions: conversation_id -> (RescueAgent, tms_api_key).
     # Plain dict on purpose — one process, one grader at a time.
     app.state.eval_sessions = {}
+    # Customer web-chat sessions: conversation_id -> live RescueAgent.
+    app.state.chat_sessions = {}
     app.state.db_ready = True
 
     logger.info(
@@ -326,6 +523,272 @@ async def health(request: Request, response: Response) -> dict[str, Any]:
         "tms_api_key_configured": bool(settings.tms_api_key),
         "eval_hooks_enabled": settings.enable_eval_hooks,
     }
+
+
+# ---------------------------------------------------------------------------
+# Ops console + customer web chat (Checkpoint 4, Step 4A)
+# ---------------------------------------------------------------------------
+
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+@app.get("/", include_in_schema=False, summary="Ops console UI")
+async def ops_console_ui() -> FileResponse:
+    return FileResponse(_STATIC_DIR / "index.html")
+
+
+@app.get("/chat", include_in_schema=False, summary="Customer web chat UI")
+async def customer_chat_ui() -> FileResponse:
+    return FileResponse(_STATIC_DIR / "chat.html")
+
+
+@app.get(
+    "/api/conversations",
+    summary="List recent rescue conversations with their NDR summary",
+    tags=["ops"],
+)
+async def list_conversations(
+    status: str | None = None,
+    brand: str | None = None,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Recent conversations (newest activity first), optionally filtered by
+    conversation status and brand."""
+    stmt = (
+        select(Conversation, ShipmentNDR)
+        .join(ShipmentNDR, ShipmentNDR.id == Conversation.shipment_ndr_id)
+        .order_by(
+            func.coalesce(Conversation.last_message_at, Conversation.started_at).desc()
+        )
+        .limit(max(1, min(limit, 500)))
+    )
+    if status:
+        stmt = stmt.where(Conversation.status == status)
+    if brand:
+        stmt = stmt.where(ShipmentNDR.brand == brand)
+
+    async with SessionFactory() as session:
+        rows = (await session.execute(stmt)).all()
+
+    return [
+        {
+            "conversation_id": str(conversation.id),
+            "awb": ndr.awb,
+            "brand": ndr.brand,
+            "reason_code": ndr.reason_code,
+            "preferred_language": ndr.customer_preferred_language,
+            "status": conversation.status,
+            "outcome": _derive_outcome(ndr.status),
+            "last_message_at": _iso(conversation.last_message_at),
+        }
+        for conversation, ndr in rows
+    ]
+
+
+@app.get(
+    "/api/conversations/{conversation_id}",
+    summary="Full conversation detail: ordered messages + timeline events",
+    tags=["ops"],
+)
+async def get_conversation(conversation_id: str) -> dict[str, Any]:
+    cid = _parse_conversation_id(conversation_id)
+    async with SessionFactory() as session:
+        conversation = await session.get(Conversation, cid)
+        if conversation is None:
+            raise HTTPException(
+                status_code=404, detail=f"unknown conversation {conversation_id}"
+            )
+        ndr = await session.get(ShipmentNDR, conversation.shipment_ndr_id)
+        messages = (
+            await session.scalars(
+                select(Message)
+                .where(Message.conversation_id == cid)
+                .order_by(Message.id)
+            )
+        ).all()
+        events = (
+            await session.scalars(
+                select(TimelineEvent)
+                .where(TimelineEvent.conversation_id == cid)
+                .order_by(TimelineEvent.occurred_at, TimelineEvent.id)
+            )
+        ).all()
+
+        return {
+            "conversation_id": str(conversation.id),
+            "channel": conversation.channel,
+            "status": conversation.status,
+            "language": conversation.language,
+            "summary": conversation.summary,
+            "started_at": _iso(conversation.started_at),
+            "last_message_at": _iso(conversation.last_message_at),
+            "ndr": _ndr_summary_dict(ndr) if ndr is not None else None,
+            "messages": [
+                {
+                    "id": message.id,
+                    "role": message.role,
+                    "content": message.content,
+                    "language": message.language,
+                    "created_at": _iso(message.created_at),
+                }
+                for message in messages
+            ],
+            "timeline": [
+                {
+                    "id": event.id,
+                    "event_type": event.event_type,
+                    "detail": event.detail,
+                    "occurred_at": _iso(event.occurred_at),
+                }
+                for event in events
+            ],
+        }
+
+
+@app.post(
+    "/api/conversations/{conversation_id}/takeover",
+    response_model=TakeoverResponse,
+    summary="Hand a conversation to the ops desk (HUMAN_TAKEOVER)",
+    tags=["ops"],
+)
+async def takeover_conversation(
+    conversation_id: str, request: Request
+) -> TakeoverResponse:
+    """Lock the live agent (when present) and flag the conversation
+    ``human_takeover`` so the ops desk can step in."""
+    cid = _parse_conversation_id(conversation_id)
+    agent = request.app.state.chat_sessions.get(conversation_id)
+
+    async with SessionFactory() as session:
+        conversation = await session.get(Conversation, cid)
+        if conversation is None:
+            raise HTTPException(
+                status_code=404, detail=f"unknown conversation {conversation_id}"
+            )
+
+        if agent is not None:
+            timeline: list[dict[str, Any]] = list(agent.take_over().timeline)
+        else:
+            # No in-process agent (e.g. after a restart): still flag the row
+            # so the desk can pick the shipment up from the console.
+            timeline = [
+                {
+                    "at": _utcnow().isoformat(timespec="seconds"),
+                    "event": "handover.desk",
+                    "detail": "desk operator took over (no live agent session)",
+                    "payload": None,
+                }
+            ]
+
+        conversation.status = ConversationState.HUMAN_TAKEOVER.value
+        conversation.last_message_at = _utcnow()
+        session.add(
+            Message(
+                conversation_id=conversation.id,
+                role="system",
+                content="A Dellivery support operator has taken over this conversation.",
+            )
+        )
+        for event in timeline:
+            session.add(
+                TimelineEvent(
+                    shipment_ndr_id=conversation.shipment_ndr_id,
+                    conversation_id=conversation.id,
+                    event_type=str(event.get("event", "unknown")),
+                    detail=event.get("detail"),
+                    payload=event.get("payload"),
+                    occurred_at=_parse_event_time(event.get("at")),
+                )
+            )
+        await session.commit()
+        status = conversation.status
+
+    logger.info("conversation %s handed to the ops desk", conversation_id)
+    return TakeoverResponse(
+        conversation_id=str(cid), status=status, timeline=timeline
+    )
+
+
+@app.post(
+    "/api/chat/start",
+    response_model=ChatStartResponse,
+    summary="Start a customer web chat for an AWB",
+    tags=["chat"],
+)
+async def start_chat(payload: ChatStartRequest, request: Request) -> ChatStartResponse:
+    """Open a web-chat rescue thread for *payload.awb* using the configured
+    TMS API key (``settings.tms_api_key``), and register the live agent."""
+    settings = get_settings()
+    awb = payload.awb.strip()
+
+    ndr = await request.app.state.tms.get_ndr_by_awb(
+        awb, tms_api_key=settings.tms_api_key
+    )
+    if ndr is None:
+        raise HTTPException(status_code=404, detail=f"no NDR found for awb {awb}")
+
+    brand = get_brand_config(ndr.brand)
+    language = _normalize_language(ndr.customer.preferred_language)
+
+    async with SessionFactory() as session:
+        conversation_id, opening = await _open_conversation(
+            session, ndr, channel="webchat", language=language, brand=brand
+        )
+
+    agent = RescueAgent(
+        ndr, request.app.state.tms, request.app.state.llm, brand=brand
+    )
+    request.app.state.chat_sessions[conversation_id] = agent
+    logger.info("web chat %s started for awb %s", conversation_id, awb)
+    return ChatStartResponse(
+        conversation_id=conversation_id,
+        messages=[ChatMessageItem(role="agent", text=opening)],
+    )
+
+
+@app.post(
+    "/api/chat/{conversation_id}/messages",
+    response_model=ChatPostMessageResponse,
+    summary="Send a customer message through the rescue agent",
+    tags=["chat"],
+)
+async def post_chat_message(
+    conversation_id: str, payload: ChatPostMessageRequest, request: Request
+) -> ChatPostMessageResponse:
+    """Persist the customer turn, run ``agent.handle_message``, persist the
+    reply + timeline events, and return them to the browser."""
+    agent = request.app.state.chat_sessions.get(conversation_id)
+    if agent is None:
+        raise HTTPException(
+            status_code=404, detail=f"unknown conversation {conversation_id}"
+        )
+
+    async with SessionFactory() as session:
+        conversation = await session.get(
+            Conversation, _parse_conversation_id(conversation_id)
+        )
+        if conversation is None:
+            raise HTTPException(
+                status_code=404, detail=f"unknown conversation {conversation_id}"
+            )
+        session.add(
+            Message(
+                conversation_id=conversation.id,
+                role="customer",
+                content=payload.text,
+                language=detect_language(payload.text),
+            )
+        )
+        await session.commit()
+
+    reply = await agent.handle_message(payload.text)
+    await _persist_agent_turn(conversation_id, agent, reply)
+
+    return ChatPostMessageResponse(
+        reply=reply.reply,
+        state=reply.state.value,
+        timeline=reply.timeline,
+    )
 
 
 # ---------------------------------------------------------------------------
