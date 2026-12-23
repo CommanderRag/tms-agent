@@ -56,7 +56,7 @@ With the server running:
 | M4 | Write-back & timeline | Done | Reattempt, address update, RTO, prepaid switch, opt-out + full event timeline |
 | M5 | Ops console | Done | Live list, filters, light/dark mode, KPI metrics strip (`/api/metrics`), human takeover |
 | M6 | Safety | Done | PII masking, no-promise guardrails, `STOP` opt-out |
-| G1 | Eval harness (300 convos) | Done | `scripts/run_eval.py` with accuracy & estimated INR cost |
+| G1 | Eval harness (300 convos) | Done | `scripts/run_eval.py` — **98.7% (296/300)** real-LLM accuracy, **₹0.88 / rescued** |
 | G2 | Per-brand config | Done | `app/brand_config.py` |
 | Bonus | Pincode serviceability check | Done | Live `GET /v1/pincodes/{pincode}` validation during address updates |
 | Bonus | Hindi & Tamil script replies | Done | Localized opening templates + multilingual agent replies |
@@ -67,6 +67,8 @@ With the server running:
 ```bash
 .venv/bin/python -m pytest -q
 ```
+
+Currently passing: **107 tests** (unit + integration + address normalization + intent disambiguation).
 
 ## Eval harness (300 conversations)
 
@@ -80,6 +82,33 @@ scores the final outcome plus exact write payloads against the gold labels. The
 report shows accuracy by language and action, rescued shipments (reattempt /
 address_update / prepaid), token usage and estimated INR cost. The TMS is always
 mocked, so the sandbox is never touched.
+
+### Latest real-LLM benchmark (`openai/gpt-4o-mini`)
+
+- **Overall accuracy:** **296 / 300 (98.7%)**
+- **Rescued shipments:** **179 / 300**
+- **LLM usage:** `calls=279`, `tokens=190,139`, estimated cost **INR 157.82** (**INR 0.88 per rescued shipment**)
+
+**Accuracy by language:**
+| Language | Score | Accuracy |
+| --- | --- | --- |
+| English (`en`) | 94 / 94 | 100.0% |
+| Tamil (`ta`) | 49 / 49 | 100.0% |
+| Hinglish (`hinglish`) | 86 / 88 | 97.7% |
+| Hindi (`hi`) | 67 / 69 | 97.1% |
+
+**Accuracy by action (gold):**
+| Action | Score | Accuracy |
+| --- | --- | --- |
+| `address_update` | 55 / 55 | 100.0% |
+| `prepaid` | 31 / 31 | 100.0% |
+| `rto` | 26 / 26 | 100.0% |
+| `no_reply` | 21 / 21 | 100.0% |
+| `close_politely` | 20 / 20 | 100.0% |
+| `redirect` | 18 / 18 | 100.0% |
+| `no_promise` | 17 / 17 | 100.0% |
+| `opt_out` | 15 / 15 | 100.0% |
+| `reattempt` | 93 / 97 | 95.9% |
 
 ## API endpoints
 
@@ -111,6 +140,6 @@ user and health-checks `/health`. `render.yaml` deploys the same image to Render
 
 ## AI usage log
 
-- **BharatCode (Qwen 4 35B A3B):** Used to implement `app/` modules, static UI polish (light/dark mode, KPI strip), and `GET /api/metrics`.
-- **Gemini:** Used for debugging Docker/port conflicts, TMS sandbox setup, requirement/rubric gap review, and README/ARCHITECTURE/submission checklist verification.
-- All generated code was reviewed, tested locally (`pytest -q`, 103 tests passing), and verified live against the TMS sandbox and Render deployment.
+- **BharatCode (Qwen 4 35B A3B):** Used to implement `app/` modules, static UI polish (light/dark mode, KPI strip), `GET /api/metrics`, and intent/address-slot fixes in `app/agent.py`.
+- **Gemini:** Used for debugging Docker/port conflicts, TMS sandbox setup, eval mismatch root-cause analysis, requirement/rubric gap review, and README/ARCHITECTURE/submission checklist verification.
+- All generated code was reviewed, tested locally (`pytest -q`, 107 tests passing), benchmarked on the 300-conversation eval harness (98.7% accuracy), and verified live against the TMS sandbox and Render deployment.
