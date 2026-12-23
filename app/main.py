@@ -791,6 +791,98 @@ async def post_chat_message(
     )
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    """Normalise a DB datetime to aware UTC.
+
+    SQLite drops the offset on read-back (naive UTC) while Postgres keeps it,
+    so normalising here makes duration maths safe across both backends.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+@app.get(
+    "/api/metrics",
+    summary="Live pilot KPIs computed from the database (read-only)",
+    tags=["ops"],
+)
+async def get_metrics() -> dict[str, Any]:
+    """Contacted / resolved counts, rescue percentage and average time to
+    resolve — powering the ops console KPI strip. Read-only; never mutates."""
+    async with SessionFactory() as session:
+        contacted = int(
+            await session.scalar(select(func.count()).select_from(Conversation)) or 0
+        )
+        resolved_rows = list(
+            await session.scalars(
+                select(Conversation.id).where(Conversation.status == "resolved")
+            )
+        )
+        resolved = len(resolved_rows)
+
+        first_ts: dict[int, datetime] = {}
+        last_ts: dict[int, datetime] = {}
+        resolved_ts: dict[int, datetime] = {}
+        if resolved:
+            for cid, created_at in (
+                await session.execute(
+                    select(Message.conversation_id, Message.created_at).where(
+                        Message.conversation_id.in_(resolved_rows)
+                    )
+                )
+            ).all():
+                ts = _as_utc(created_at)
+                if ts is None:
+                    continue
+                if cid not in first_ts or ts < first_ts[cid]:
+                    first_ts[cid] = ts
+                if cid not in last_ts or ts > last_ts[cid]:
+                    last_ts[cid] = ts
+
+            for cid, event_type, occurred_at in (
+                await session.execute(
+                    select(
+                        TimelineEvent.conversation_id,
+                        TimelineEvent.event_type,
+                        TimelineEvent.occurred_at,
+                    ).where(TimelineEvent.conversation_id.in_(resolved_rows))
+                )
+            ).all():
+                ts = _as_utc(occurred_at)
+                if ts is None:
+                    continue
+                if cid not in first_ts or ts < first_ts[cid]:
+                    first_ts[cid] = ts
+                if cid not in last_ts or ts > last_ts[cid]:
+                    last_ts[cid] = ts
+                if event_type == "state.resolved" and (
+                    cid not in resolved_ts or ts < resolved_ts[cid]
+                ):
+                    resolved_ts[cid] = ts
+
+    durations: list[float] = []
+    for cid in resolved_rows:
+        start = first_ts.get(cid)
+        end = resolved_ts.get(cid) or last_ts.get(cid)
+        if start is None or end is None:
+            continue
+        minutes = (end - start).total_seconds() / 60.0
+        if minutes >= 0:
+            durations.append(minutes)
+
+    return {
+        "contacted": contacted,
+        "resolved": resolved,
+        "rescued_pct": round(resolved / contacted * 100, 1) if contacted else 0.0,
+        "avg_time_to_resolve_minutes": (
+            round(sum(durations) / len(durations), 1) if durations else None
+        ),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Eval hooks (Checkpoint 3, Step 3B) — mounted only when ENABLE_EVAL_HOOKS
 # ---------------------------------------------------------------------------

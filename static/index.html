@@ -198,6 +198,52 @@
       outline: none; box-shadow: 0 0 0 3px var(--ring);
     }
 
+    /* ---------- KPI metrics strip ---------- */
+    .kpis {
+      max-width: 1440px; margin: 0 auto;
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px; padding: 18px 22px 0;
+    }
+    .kpi {
+      display: flex; align-items: center; gap: 13px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px 16px;
+      box-shadow: var(--shadow-sm);
+      transition: transform .15s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .kpi:hover {
+      transform: translateY(-2px); box-shadow: var(--shadow-md);
+      border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+    }
+    .kpi-icon {
+      width: 42px; height: 42px; border-radius: 12px; flex: none;
+      display: grid; place-items: center;
+      background: var(--grad-accent); color: #fff;
+      box-shadow: 0 2px 8px -2px rgba(99, 102, 241, .5), inset 0 1px 0 rgba(255, 255, 255, .25);
+    }
+    .kpi-icon svg { width: 21px; height: 21px; }
+    .kpi-main { min-width: 0; }
+    .kpi-label {
+      font-size: 11px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .06em; color: var(--text-3); line-height: 1.3;
+    }
+    .kpi-value {
+      font-size: 25px; font-weight: 700; letter-spacing: -.02em;
+      color: var(--text); margin-top: 4px; line-height: 1.05;
+    }
+    .kpi-value .unit { font-size: 13px; font-weight: 600; color: var(--text-3); margin-left: 3px; }
+    @media (max-width: 940px) {
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px 14px 0; }
+    }
+    @media (max-width: 560px) {
+      .kpis { gap: 10px; }
+      .kpi { padding: 13px 14px; gap: 11px; }
+      .kpi-icon { width: 38px; height: 38px; border-radius: 11px; }
+      .kpi-value { font-size: 21px; }
+    }
+
     /* ---------- Layout ---------- */
     .layout {
       max-width: 1440px; margin: 0 auto;
@@ -499,6 +545,45 @@
     </div>
   </header>
 
+  <section class="kpis" id="kpis" aria-label="Pilot metrics">
+    <div class="kpi">
+      <span class="kpi-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      </span>
+      <div class="kpi-main">
+        <div class="kpi-label">Contacted</div>
+        <div class="kpi-value tnum" id="kpi-contacted">—</div>
+      </div>
+    </div>
+    <div class="kpi">
+      <span class="kpi-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+      </span>
+      <div class="kpi-main">
+        <div class="kpi-label">Resolved</div>
+        <div class="kpi-value tnum" id="kpi-resolved">—</div>
+      </div>
+    </div>
+    <div class="kpi">
+      <span class="kpi-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+      </span>
+      <div class="kpi-main">
+        <div class="kpi-label">Rescue Rate</div>
+        <div class="kpi-value tnum" id="kpi-rescued">—</div>
+      </div>
+    </div>
+    <div class="kpi">
+      <span class="kpi-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </span>
+      <div class="kpi-main">
+        <div class="kpi-label">Avg Time to Resolve</div>
+        <div class="kpi-value tnum" id="kpi-ttr">—</div>
+      </div>
+    </div>
+  </section>
+
   <div class="layout">
     <section class="panel">
       <div class="panel-head">
@@ -536,6 +621,10 @@
     const listEl = $("conv-list");
     const detailEl = $("detail");
     const countEl = $("list-count");
+    const kpiContacted = $("kpi-contacted");
+    const kpiResolved = $("kpi-resolved");
+    const kpiRescued = $("kpi-rescued");
+    const kpiTtr = $("kpi-ttr");
 
     let selectedId = null;
     const knownBrands = new Set();
@@ -593,6 +682,25 @@
       const n = Number(v);
       if (isNaN(n)) return String(v);
       return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    }
+
+    /* ---------- KPI metrics ---------- */
+    async function loadMetrics() {
+      let m;
+      try {
+        m = await fetchJson("/api/metrics");
+      } catch (err) {
+        return; /* transient failure — keep the last good values on screen */
+      }
+      kpiContacted.textContent = Number(m.contacted || 0).toLocaleString();
+      kpiResolved.textContent = Number(m.resolved || 0).toLocaleString();
+      kpiRescued.textContent = Number(m.rescued_pct || 0).toFixed(1) + "%";
+      const ttr = m.avg_time_to_resolve_minutes;
+      kpiTtr.innerHTML = ttr == null
+        ? "—"
+        : Number(ttr).toLocaleString(undefined, {
+            minimumFractionDigits: 1, maximumFractionDigits: 1,
+          }) + '<span class="unit">min</span>';
     }
 
     /* ---------- Data helpers ---------- */
@@ -945,16 +1053,21 @@
     }
 
     /* ---------- Boot ---------- */
+    function refreshAll() {
+      loadList();
+      loadMetrics();
+    }
+
     statusFilter.addEventListener("change", loadList);
     brandFilter.addEventListener("change", loadList);
     $("btn-refresh").addEventListener("click", () => {
-      loadList();
+      refreshAll();
       if (selectedId) loadDetail();
     });
 
     initTheme();
-    loadList();
-    setInterval(loadList, 10000);
+    refreshAll();
+    setInterval(refreshAll, 10000);
   </script>
 </body>
 </html>
