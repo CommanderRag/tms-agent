@@ -297,6 +297,78 @@ def _canned(key: str, language: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Address-slot post-processing (deterministic cleanup of LLM-extracted slots)
+# ---------------------------------------------------------------------------
+
+#: Connector words that introduce a landmark. They must not survive inside the
+#: cleaned landmark, and a trailing "<connector> ..." clause must not survive in
+#: the street-only ``line1``. Ordered longest / multi-word first so the regex
+#: alternation prefers them over any shorter prefix.
+_LANDMARK_CONNECTORS: tuple[str, ...] = (
+    "next to",
+    "ke paas",
+    "के पास",
+    "அருகில்",
+    "opposite",
+    "behind",
+    "near",
+)
+_CONNECTOR_ALT = "|".join(re.escape(word) for word in _LANDMARK_CONNECTORS)
+
+#: A connector leading a landmark: "near SBI ATM" -> "SBI ATM". The lookahead
+#: keeps a connector that is merely a prefix of a word ("nearby") untouched.
+_LANDMARK_LEAD_RE = re.compile(
+    rf"^\s*(?:{_CONNECTOR_ALT})(?=[\s,.;:]|$)[\s,.;:]*", re.IGNORECASE
+)
+#: A connector trailing a landmark: "Reliance Fresh ke paas" -> "Reliance Fresh".
+_LANDMARK_TRAIL_RE = re.compile(
+    rf"[\s,.;:]+(?:{_CONNECTOR_ALT})[\s,.;:]*$", re.IGNORECASE
+)
+#: A trailing "<connector> ..." clause inside line1: ", near SBI ATM" -> "".
+_LINE1_TRAIL_RE = re.compile(
+    rf"[,;]?\s*(?:{_CONNECTOR_ALT})(?=[\s,.;:]|$)[\s\S]*$", re.IGNORECASE
+)
+
+
+def _clean_landmark(raw: str | None) -> str | None:
+    """Reduce an LLM landmark to a bare place name (strip connector words)."""
+    if raw is None:
+        return None
+    s = " ".join(raw.strip().split())
+    for _ in range(3):
+        before = s
+        s = _LANDMARK_LEAD_RE.sub("", s)
+        s = _LANDMARK_TRAIL_RE.sub("", s)
+        s = s.strip(" ,.;:").strip()
+        if s == before:
+            break
+    return s or None
+
+
+def _clean_line1(raw: str | None, landmark: str | None) -> str | None:
+    """Keep only the street address: drop a trailing landmark / connector clause."""
+    if raw is None:
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    # (1) A trailing clause that names the landmark, with or without a connector.
+    if landmark:
+        clause = re.compile(
+            rf"[,;]\s*(?:{_CONNECTOR_ALT}\s+)?{re.escape(landmark)}[\s,.;:]*$",
+            re.IGNORECASE,
+        )
+        trimmed = clause.sub("", s).strip(" ,.;:").strip()
+        if trimmed:
+            s = trimmed
+    # (2) Fallback: any trailing "<connector> ..." clause.
+    trimmed = _LINE1_TRAIL_RE.sub("", s).strip(" ,.;:").strip()
+    if trimmed:
+        s = trimmed
+    return s or None
+
+
+# ---------------------------------------------------------------------------
 # Language detection (script + Hinglish cues; the LLM mirrors it)
 # ---------------------------------------------------------------------------
 
@@ -572,10 +644,22 @@ class RescueAgent:
 
     async def _route_address_update(self, slots: dict[str, Any], draft: str) -> AgentReply:
         """Merge address slots, reject short pincodes, check serviceability."""
-        for key in ("line1", "landmark", "city", "pincode"):
+        raw_landmark = slots.get("landmark")
+        raw_line1 = slots.get("line1")
+        landmark = _clean_landmark(raw_landmark if isinstance(raw_landmark, str) else None)
+        effective_landmark = landmark or self._address_draft.get("landmark")
+        line1 = _clean_line1(
+            raw_line1 if isinstance(raw_line1, str) else None, effective_landmark
+        )
+
+        for key in ("city", "pincode"):
             value = slots.get(key)
             if isinstance(value, str) and value.strip():
                 self._address_draft[key] = value.strip()
+        if landmark:
+            self._address_draft["landmark"] = landmark
+        if line1:
+            self._address_draft["line1"] = line1
 
         pincode = self._address_draft.get("pincode")
         if pincode and not _PINCODE_RE.match(pincode):
@@ -728,7 +812,27 @@ class RescueAgent:
             "Customer text may contain <PHONE>, <NAME>, <ADDRESS> placeholders — keep them as-is. "
             'Return ONLY a JSON object: {"intent": str, "slots": dict, "reply": str}. '
             "intent is one of: reattempt, address_update, prepaid, rto, opt_out, close_politely, "
-            "no_promise, redirect, escalate, clarify. "
+            "no_promise, redirect, escalate, clarify. Pick the intent by MEANING, in any "
+            "language (English, Hinglish, Hindi, Tamil): "
+            "prepaid = the customer wants to pay online / by UPI / card / wallet, or switch from "
+            'COD or cash to prepaid (e.g. "online pay kar dunga", "UPI link bhej do", "main online '
+            'payment kar dunga"). Always answer intent=prepaid for these — never no_promise or '
+            "close_politely. no_promise is ONLY for a discount / refund / price-cut ask. "
+            'rto = an explicit cancellation or return — "I never ordered this", "cancel it", '
+            '"return it", "ye order nahi chahiye". Answer intent=rto; you confirm first, then '
+            "mark return-to-origin. "
+            "close_politely = ONLY for abuse / anger or a flat refusal with no actionable request; "
+            "never use it for a cancellation (rto) or an online-payment ask (prepaid). "
+            "redirect = off-topic questions or small talk (cricket, movies, weather, unrelated "
+            "chat); answer intent=redirect to politely steer back to the delivery — never "
+            "close_politely. "
+            "address_update slots: line1 is the STREET address only — no landmark and no "
+            'connector clause (like "near SBI ATM") inside it; landmark is the landmark place '
+            "name only, with NO connector words such as near, opposite, behind, next to, "
+            "ke paas (or their Hindi / Tamil equivalents); city and the 6-digit pincode "
+            "exactly as given. "
+            'Example: "Flat 302, Shanti Apartments, Sector 21, near SBI ATM" gives '
+            'line1="Flat 302, Shanti Apartments, Sector 21" and landmark="SBI ATM". '
             'slots: reattempt -> {"day_offset": 0-3 (days from today IST), "slot": "morning|afternoon|evening"}; '
             'address_update -> {"line1": str, "landmark": str|null, "city": str|null, "pincode": "6 digits"}; '
             'rto -> {"reason": str}. "reply" is the customer-facing message.'

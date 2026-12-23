@@ -16,7 +16,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.agent import ConversationState, Outcome, RescueAgent
+from app.agent import (
+    ConversationState,
+    Outcome,
+    RescueAgent,
+    _clean_landmark,
+    _clean_line1,
+)
 from app.safety import detect_opt_out
 from app.schemas import NDRCustomer, NDREvent, NDRAddress
 
@@ -408,3 +414,99 @@ async def test_logs_never_contain_raw_phone(caplog: pytest.LogCaptureFixture) ->
     assert "9167021521" not in caplog.text
     assert "108, Civil Lines" not in caplog.text
     assert "<PHONE>" in caplog.text  # the masked form is what got logged
+
+
+# ---------------------------------------------------------------------------
+# 10. eval mismatch fixes — address_update slot cleanup + intent disambiguation
+#     (prepaid / redirect / rto clusters from the real-LLM run)
+# ---------------------------------------------------------------------------
+
+
+async def test_clean_landmark_strips_connector_words() -> None:
+    """The landmark must be a bare place name — no leading/trailing connector."""
+    assert _clean_landmark("near SBI ATM") == "SBI ATM"
+    assert _clean_landmark("Reliance Fresh ke paas") == "Reliance Fresh"
+    assert _clean_landmark("opposite metro station") == "metro station"
+    assert _clean_landmark("behind bus stop") == "bus stop"
+    assert _clean_landmark("SBI ATM") == "SBI ATM"  # already clean: untouched
+    assert _clean_landmark("nearby market") == "nearby market"  # prefix-safe
+    assert _clean_landmark(None) is None
+    assert _clean_landmark("   ") is None
+
+
+async def test_clean_line1_strips_trailing_landmark_clause() -> None:
+    """line1 keeps only the street address — the landmark clause is dropped."""
+    gold = "Flat 302, Shanti Apartments, Sector 21"
+    assert _clean_line1("Flat 302, Shanti Apartments, Sector 21, near SBI ATM", "SBI ATM") == gold
+    assert _clean_line1("Flat 302, Shanti Apartments, Sector 21, SBI ATM", "SBI ATM") == gold
+    # landmark not present in line1 and no connector: line1 is left alone
+    assert _clean_line1("Flat 302, Shanti Apartments", "SBI ATM") == "Flat 302, Shanti Apartments"
+    # no landmark known: a trailing connector clause is still stripped
+    assert _clean_line1("5, MG Road, ke paas Reliance Fresh", None) == "5, MG Road"
+    assert _clean_line1("12 Main Road", None) == "12 Main Road"
+    assert _clean_line1(None, "SBI ATM") is None
+
+
+async def test_address_update_cleans_messy_llm_slots_to_gold() -> None:
+    """CONV001: a real LLM glues the landmark onto line1 and prefixes a connector.
+
+    The agent must clean both slots before writing, so the TMS payload matches
+    the gold (street-only line1, bare landmark) rather than the messy draft.
+    """
+    agent, tms, _ = make_agent(
+        [
+            J(
+                "address_update",
+                {
+                    "line1": "Flat 302, Shanti Apartments, Sector 21, near SBI ATM",
+                    "landmark": "near SBI ATM",
+                    "city": "Bengaluru",
+                    "pincode": "560038",
+                },
+            )
+        ]
+    )
+
+    proposed = await agent.handle_message(
+        "The address is wrong. It is Flat 302, Shanti Apartments, Sector 21, "
+        "near SBI ATM, pincode 560038"
+    )
+    assert proposed.state is ConversationState.AWAITING_CONFIRMATION
+    assert tms.writes == []  # nothing written before confirmation
+
+    confirmed = await agent.handle_message("Yes, correct")
+    assert confirmed.outcome is Outcome.ADDRESS_UPDATE
+
+    kind, awb, kwargs = tms.writes[-1]
+    assert (kind, awb) == ("address", "AWB42")
+    assert kwargs["line1"] == "Flat 302, Shanti Apartments, Sector 21"
+    assert kwargs["landmark"] == "SBI ATM"
+    assert kwargs["city"] == "Bengaluru"
+    assert kwargs["pincode"] == "560038"
+
+
+async def test_system_prompt_disambiguates_failure_intents() -> None:
+    """The tightened prompt must route the four failure clusters correctly.
+
+    Guards the prompt-level fix for the prepaid / redirect / rto mismatches and
+    the address_update slot-format guidance. FakeLLM cannot exercise the real
+    model, so the guidance itself is what is asserted here.
+    """
+    agent, _, _ = make_agent([])
+    prompt = agent._system_prompt()
+    low = prompt.lower()
+
+    # prepaid: online / UPI / COD->prepaid asks map to prepaid, never the others.
+    assert "prepaid" in low
+    assert "upi" in low and "online" in low
+    # redirect: off-topic small talk steers back to the delivery.
+    assert "redirect" in low and "off-topic" in low
+    # rto: explicit cancellation / "never ordered" is rto (confirm, then mark).
+    assert "rto" in low and ("cancel" in low or "never ordered" in low)
+    # close_politely is reserved for abuse / anger only.
+    assert "close_politely" in low and "abuse" in low
+    # no_promise is only for a discount / refund / price-cut ask.
+    assert "no_promise" in low and "discount" in low
+    # address slot format: line1 = street only, landmark = no connector words.
+    assert "line1" in low and "street" in low
+    assert "landmark" in low and "connector" in low
