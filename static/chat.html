@@ -48,6 +48,10 @@
       --cyan-bg: #cffafe;    --cyan-fg: #155e75;
       --indigo-bg: #e0e7ff;  --indigo-fg: #3730a3;
       --red-bg: #fee2e2;     --red-fg: #991b1b;
+      /* Ambient mesh glows */
+      --mesh-1: rgba(139, 92, 246, .10);
+      --mesh-2: rgba(59, 130, 246, .10);
+      --mesh-3: rgba(16, 185, 129, .06);
     }
     [data-theme="dark"] {
       color-scheme: dark;
@@ -82,6 +86,10 @@
       --cyan-bg: rgba(6, 182, 212, .16);     --cyan-fg: #67e8f9;
       --indigo-bg: rgba(99, 102, 241, .18);  --indigo-fg: #a5b4fc;
       --red-bg: rgba(239, 68, 68, .16);      --red-fg: #fca5a5;
+      /* Ambient mesh glows */
+      --mesh-1: rgba(139, 92, 246, .15);
+      --mesh-2: rgba(59, 130, 246, .14);
+      --mesh-3: rgba(16, 185, 129, .08);
     }
 
     * { box-sizing: border-box; }
@@ -99,6 +107,19 @@
       display: flex; align-items: center; justify-content: center;
       padding: 20px;
       -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    }
+    /* Soft ambient gradient mesh — sits behind the card, works in both themes. */
+    body::before {
+      content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+      background:
+        radial-gradient(500px 380px at 16% 16%, var(--mesh-1), transparent 62%),
+        radial-gradient(540px 420px at 84% 84%, var(--mesh-2), transparent 62%),
+        radial-gradient(420px 330px at 80% 10%, var(--mesh-3), transparent 58%);
+      animation: mesh-drift 26s ease-in-out infinite alternate;
+    }
+    @keyframes mesh-drift {
+      from { transform: translate3d(-1.5%, -1%, 0) scale(1.02); }
+      to { transform: translate3d(1.5%, 1.2%, 0) scale(1.07); }
     }
     ::selection { background: var(--accent-soft); color: var(--text); }
     .tnum, .msg .when, .awb-echo { font-variant-numeric: tabular-nums; }
@@ -218,6 +239,27 @@
     .error svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
     .error[hidden] { display: none; }
 
+    /* ---------- Capability pills ---------- */
+    .cap-pills {
+      display: flex; flex-wrap: wrap; gap: 7px;
+      margin-top: 18px; padding-top: 16px;
+      border-top: 1px dashed var(--border);
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11.5px; font-weight: 600; color: var(--text-2);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 5px 11px; border-radius: 999px;
+      transition: color .18s, border-color .18s, background-color .18s, transform .12s;
+    }
+    .pill:hover {
+      color: var(--accent);
+      border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+      background: var(--accent-soft-2);
+      transform: translateY(-1px);
+    }
+
     /* ---------- Chat view ---------- */
     #chat-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     #messages {
@@ -251,6 +293,23 @@
       font-size: 12.5px; text-align: center; max-width: 92%;
     }
     .msg.system .when { color: currentColor; opacity: .7; }
+
+    /* ---------- Typing indicator ---------- */
+    .msg.typing {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 14px 16px;
+    }
+    .msg.typing .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--text-3);
+      animation: typing-bounce 1.15s ease-in-out infinite;
+    }
+    .msg.typing .dot:nth-child(2) { animation-delay: .18s; }
+    .msg.typing .dot:nth-child(3) { animation-delay: .36s; }
+    @keyframes typing-bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+      30% { transform: translateY(-4px); opacity: .95; }
+    }
 
     .hint {
       display: flex; align-items: center; gap: 7px; justify-content: center;
@@ -331,11 +390,17 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
         </button>
       </div>
+      <div class="cap-pills" aria-label="Ways this assistant can help">
+        <span class="pill">Reschedule slot</span>
+        <span class="pill">Address + pincode check</span>
+        <span class="pill">COD → Prepaid</span>
+        <span class="pill">EN / Hinglish / हिंदी / தமிழ்</span>
+      </div>
       <div class="error" id="start-error" hidden></div>
     </div>
 
     <div id="chat-view" hidden>
-      <div id="messages"></div>
+      <div id="messages" aria-live="polite"></div>
       <div class="hint">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
         <span>Type <strong>STOP</strong> anytime to opt out — we will never message you again.</span>
@@ -436,6 +501,24 @@
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
+    const TYPING_DOTS = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+
+    function showTyping() {
+      hideTyping();
+      const el = document.createElement("div");
+      el.className = "msg agent typing";
+      el.id = "typing-bubble";
+      el.setAttribute("aria-label", "Agent is typing");
+      el.innerHTML = TYPING_DOTS;
+      messagesEl.appendChild(el);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function hideTyping() {
+      const el = document.getElementById("typing-bubble");
+      if (el) el.remove();
+    }
+
     function setState(state) {
       if (!state) { stateBadge.hidden = true; return; }
       stateBadge.hidden = false;
@@ -504,6 +587,7 @@
       addMessage("customer", text);
       textInput.disabled = true;
       setSendLoading(true);
+      showTyping();
       try {
         const res = await fetch("/api/chat/" + conversationId + "/messages", {
           method: "POST",
@@ -517,6 +601,7 @@
       } catch (err) {
         addMessage("system", "That message could not be sent. Please try again.");
       } finally {
+        hideTyping();
         textInput.disabled = false;
         setSendLoading(false);
         textInput.focus();
