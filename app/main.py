@@ -273,13 +273,15 @@ def _map_ndr_status(outcome: Outcome | None, current_status: str) -> str:
 def _parse_event_time(value: str | None) -> datetime | None:
     """Parse an agent timeline ``at`` timestamp; ``None`` when unparseable.
 
+    The result is normalised to aware UTC so every persisted timestamp lives
+    in the same zone (legacy rows stamped in IST are converted, not shifted).
     ``None`` lets the column default (UTC now) apply, so a malformed
     timestamp never blocks an audit row from being written.
     """
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value)
+        return _as_utc(datetime.fromisoformat(value))
     except ValueError:
         return None
 

@@ -34,7 +34,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -919,7 +919,11 @@ class RescueAgent:
     ) -> None:
         self._events.append(
             {
-                "at": datetime.now(_IST).isoformat(timespec="seconds"),
+                # Timeline stamps are persisted as UTC so they line up with
+                # conversation/message timestamps (IST is for business dates
+                # only — see _IST usage above). Full microsecond precision
+                # keeps intra-second event ordering intact.
+                "at": datetime.now(timezone.utc).isoformat(),
                 "event": event,
                 "detail": detail,
                 "payload": payload,
